@@ -39,13 +39,13 @@ def message_client(message: str) -> list[ChatCompletionMessageParam]:
 def model_request(settings: Settings, lf_client: Langfuse | None, messages: list[ChatCompletionMessageParam],
                   tools: list[ChatCompletionToolUnionParam] | Omit = omit, private_values: tuple[str, ...] = ()):
     client = OpenAI(
-        base_url=settings.ollama_base_url,
-        api_key=settings.ollama_api_key,
+        base_url=settings.llm_base_url,
+        api_key=settings.llm_api_key,
         timeout=REQUEST_TIMEOUT_SECONDS,
     )
 
-    with safe_observation(lf_client, as_type="generation", name="ollama.request",
-                          model=settings.ollama_model) as generation_span:
+    with safe_observation(lf_client, as_type="generation", name="llm.request",
+                          model=settings.llm_model) as generation_span:
         safe_update(generation_span, lambda: {
             "input": {
                 "messages": sanitise_messages(messages, private_values),
@@ -54,7 +54,7 @@ def model_request(settings: Settings, lf_client: Langfuse | None, messages: list
         })
 
         response = client.chat.completions.create(
-            model=settings.ollama_model,
+            model=settings.llm_model,
             messages=(messages),
             tools=tools,
             stream=False,

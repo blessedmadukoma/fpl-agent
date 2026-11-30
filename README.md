@@ -18,7 +18,7 @@ flowchart LR
     DB -->|freeze| SNAP[(Frozen snapshot)]
 
     Q[Question<br/>fpl ask / ask-current] --> LOOP[Agent loop<br/>agent/loop.py<br/>at most 4 model calls]
-    LOOP <-->|messages and tool schemas| LLM[Model via Ollama<br/>agent/model.py]
+    LOOP <-->|messages and tool schemas| LLM[Model via Ollama or OpenAI<br/>agent/model.py]
     LOOP -->|validated arguments| TOOLS[7 read-only tools<br/>agent/tools.py]
     TOOLS --> CORE[projections/<br/>optimise/]
     TOOLS --> SNAP
@@ -33,7 +33,7 @@ flowchart LR
 How a question is answered:
 
 1. `fpl ask-current` refreshes the FPL data and odds, fills missing history and freezes the database into a snapshot. `fpl ask` uses an existing snapshot instead.
-2. The agent loop sends the system prompt (`src/fpl/agent/prompts/system-v2.md`), the question and the tool schemas to the model through Ollama's OpenAI-compatible API.
+2. The agent loop sends the system prompt (`src/fpl/agent/prompts/system-v2.md`), the question and the tool schemas to the model through the OpenAI chat completions API. Ollama and OpenAI both serve this API.
 3. When the model calls a tool, the loop validates the arguments against the Pydantic schemas in `src/fpl/agent/schemas.py`, runs the tool on the snapshot and sends the result back to the model.
 4. The loop returns the first reply that has no tool call. It allows at most four model calls per question and raises an error after that.
 5. If the application sets a horizon (`--horizon`), that value replaces the model's `horizon` argument.
@@ -56,7 +56,7 @@ The tools only read the snapshot. None of them changes the FPL account.
 ## Requirements
 
 - Python 3.12 or later, and [uv](https://docs.astral.sh/uv/)
-- [Ollama](https://ollama.com), local or Ollama Cloud, with a model that supports tool calling. The evaluations use `gemma4:12b`.
+- A model that supports tool calling, from [Ollama](https://ollama.com) (local or Ollama Cloud) or [OpenAI](https://platform.openai.com). The evaluations use `gemma4:12b` on local Ollama.
 - Your FPL team ID
 - Optional: a [Langfuse](https://langfuse.com) project for tracing
 
@@ -76,9 +76,10 @@ make load-history      # last season and the pre-deadline snapshots
 | `FPL_BASE_URL` | FPL API base URL. |
 | `CURRENT_SEASON`, `HISTORY_SEASON` | Seasons to load, for example `2026-27` and `2025-26`. |
 | `FPL_DATA_DIR` | Data folder. Default: `data/`. |
-| `OLLAMA_BASE_URL` | Ollama's OpenAI-compatible endpoint, for example `http://localhost:11434/v1/`. |
-| `OLLAMA_MODEL` | Model name, for example `gemma4:12b`. |
-| `OLLAMA_API_KEY` | Ollama Cloud only. |
+| `LLM_PROVIDER` | `ollama` or `openai`. Default: `ollama`. Recorded in each trace and evaluation manifest. |
+| `LLM_BASE_URL` | Optional. Default: `http://localhost:11434/v1/` for `ollama`, `https://api.openai.com/v1/` for `openai`. Set `https://ollama.com/v1/` for Ollama Cloud. |
+| `LLM_MODEL` | Model name, for example `gemma4:12b` or `kimi-k3.1-pro:cloud`. |
+| `LLM_API_KEY` | Needed for Ollama Cloud and OpenAI. |
 | `TEMPERATURE` | Sampling temperature sent to the model. Default: `0`. Set `TEMPERATURE=1` to reproduce the Step 18 runs, which used the model's default of 1. |
 | `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, `LANGFUSE_BASE_URL` | Langfuse tracing. |
 | `LANGFUSE_TRACING_ENABLED` | `false` turns tracing off; the model still runs. Default: `true`. |
@@ -124,7 +125,7 @@ fpl rescore --cases evals/fpl-agent-v2.jsonl --run-id my-run-name
 
 `fpl rescore` scores a saved run again with the current checks, without calling the model, and writes `{run}-rescored.jsonl`.
 
-`EVAL_DATASET`, `EVAL_SNAPSHOT`, `EVAL_OLLAMA_MODEL` and `EVAL_ENDPOINT` override the defaults. The runner refuses to overwrite an existing run name. Dataset details and rules are in [evals/README.md](evals/README.md).
+`EVAL_DATASET`, `EVAL_SNAPSHOT`, `EVAL_PROVIDER`, `EVAL_MODEL` and `EVAL_ENDPOINT` override the defaults. The runner refuses to overwrite an existing run name. Dataset details and rules are in [evals/README.md](evals/README.md).
 
 ## Tests
 
@@ -291,7 +292,7 @@ Task success is a hand review of each answer against its case: every requested p
 - Every task failure is case 10 (`player-fpl-assists`) or case 11 (`projection-is-not-observed-points`). Both questions ask for one finished gameweek; the failed runs passed `history_gws` of 2, 8 or 10. The requested facts were right in all 120 answers, so on the answer alone every run scores 20/20.
 - Case 11 failed in 3 of 3 runs at temperature 0 and 2 of 3 at 1.0. Case 10 failed in 1 of 3 at 0 and 3 of 3 at 1.0.
 - One passing answer adds a wrong FPL claim: case 8 in `step19d-glm-5-3-cloud-t0-r3` says only status "u" or "n" means a player will miss.
-- Tokens are the sum of each case's `ollama.request` generations. Latency is the duration of the case's `fpl-ask` span, so it includes tool time. Both come from the Langfuse traces; the session ID is the run ID.
+- Tokens are the sum of each case's `ollama.request` generations (now `llm.request`). Latency is the duration of the case's `fpl-ask` span, so it includes tool time. Both come from the Langfuse traces; the session ID is the run ID.
 - Cost uses Ollama's `glm-5.3` price of USD 1.40 input and 4.40 output per million tokens, read on 5 November 2026 \[4\]. Langfuse has no price for this model. Cached input costs USD 0.26, but the traces do not record cached tokens, so each cost is an upper bound.
 - The trace of case 1 in `step19d-glm-5-3-cloud-t1-r2` is not in Langfuse, so the temperature 1.0 latency, token and cost figures use 59 cases.
 

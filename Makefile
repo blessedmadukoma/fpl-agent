@@ -102,12 +102,14 @@ check-scoring: ## Recompute FPL points and report mismatches for SEASON=2025-26
 EVAL_DATASET ?= evals/fpl-agent-v2.jsonl
 EVAL_SNAPSHOT ?= 20261028_212650_step17-current_3a1d9408-dirty
 EVAL_RUN ?= pre-gw9-01
-EVAL_OLLAMA_MODEL ?= gemma4:12b
+EVAL_PROVIDER ?= ollama
+EVAL_MODEL ?= gemma4:12b
 EVAL_ENDPOINT ?= http://localhost:11434/v1/
 
 eval-baseline: ## Run the fixed agent evaluation; override EVAL_RUN for a new run
-	OLLAMA_MODEL="$(EVAL_OLLAMA_MODEL)" \
-	OLLAMA_BASE_URL="$(EVAL_ENDPOINT)" \
+	LLM_PROVIDER="$(EVAL_PROVIDER)" \
+	LLM_MODEL="$(EVAL_MODEL)" \
+	LLM_BASE_URL="$(EVAL_ENDPOINT)" \
 	$(FPL) eval \
 	  --cases "$(EVAL_DATASET)" \
 	  --snapshot "data/evals/snapshots/$(EVAL_SNAPSHOT)" \

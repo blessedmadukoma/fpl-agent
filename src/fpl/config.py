@@ -3,10 +3,17 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Literal, get_args
 
 from dotenv import load_dotenv
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
+
+LlmProvider = Literal["ollama", "openai"]
+DEFAULT_BASE_URLS: dict[LlmProvider, str] = {
+    "ollama": "http://localhost:11434/v1/",
+    "openai": "https://api.openai.com/v1/",
+}
 
 
 @dataclass(frozen=True)
@@ -20,9 +27,10 @@ class Settings:
     team_name: str = ""
     league_name: str = ""
 
-    ollama_api_key: str = ""
-    ollama_model: str = "gpt-oss:120b"
-    ollama_base_url: str = "http://localhost:11434/v1/"
+    llm_provider: LlmProvider = "ollama"
+    llm_api_key: str = ""
+    llm_model: str = "gpt-oss:120b"
+    llm_base_url: str = DEFAULT_BASE_URLS["ollama"]
     temperature: float = 0.0
 
     langfuse_public_key: str = ""
@@ -58,9 +66,13 @@ def load_settings() -> Settings:
     team_name = os.getenv("FPL_TEAM_NAME", "")
     league_name = os.getenv("FPL_LEAGUE_NAME", "")
 
-    ollama_api_key = os.getenv("OLLAMA_API_KEY", "")
-    ollama_model = os.getenv("OLLAMA_MODEL", "")
-    ollama_base_url = os.getenv("OLLAMA_BASE_URL", "")
+    llm_provider = os.getenv("LLM_PROVIDER", "ollama").strip().lower()
+    if llm_provider not in get_args(LlmProvider):
+        raise ValueError(
+            f"Invalid LLM_PROVIDER value. Expected one of: {', '.join(get_args(LlmProvider))}.")
+    llm_api_key = os.getenv("LLM_API_KEY", "")
+    llm_model = os.getenv("LLM_MODEL", "")
+    llm_base_url = os.getenv("LLM_BASE_URL", "").strip() or DEFAULT_BASE_URLS[llm_provider]
     temperature = os.getenv("TEMPERATURE", "").strip()
 
     langfuse_public_key = os.getenv("LANGFUSE_PUBLIC_KEY", "")
@@ -86,9 +98,10 @@ def load_settings() -> Settings:
         fpl_base_url=fpl_base_url,
         team_name=team_name,
         league_name=league_name,
-        ollama_base_url=ollama_base_url,
-        ollama_api_key=ollama_api_key,
-        ollama_model=ollama_model,
+        llm_provider=llm_provider,
+        llm_base_url=llm_base_url,
+        llm_api_key=llm_api_key,
+        llm_model=llm_model,
         temperature=float(temperature) if temperature else 0.0,
         langfuse_base_url=langfuse_base_url,
         langfuse_public_key=langfuse_public_key,

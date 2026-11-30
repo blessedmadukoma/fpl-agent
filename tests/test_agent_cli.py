@@ -1,4 +1,4 @@
-"""Check fpl ask argument handling and output without contacting Ollama."""
+"""Check fpl ask argument handling and output without contacting the model provider."""
 
 from pathlib import Path
 

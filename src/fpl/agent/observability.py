@@ -54,7 +54,7 @@ def smoke_test():
 
 PRIVATE_KEYS = frozenset({
     "team_name", "entry_id", "api_key", "secret_key", "public_key",
-    "ollama_api_key", "langfuse_public_key", "langfuse_secret_key",
+    "llm_api_key", "langfuse_public_key", "langfuse_secret_key",
     "snapshot_dir", "database_path", "data_dir", "raw_dir", "cache_dir",
 })
 
@@ -92,9 +92,9 @@ def private_values_for_run(settings: Settings, snapshot_dir: Path) -> tuple[str,
         logger.warning(
             "Frozen team details unavailable for tracing redaction.")
 
-    ollama_key = settings.ollama_api_key if settings.ollama_api_key != "ollama" else ""
+    api_key = settings.llm_api_key if settings.llm_api_key != "ollama" else ""
     return collect_private_values(
-        ollama_key, settings.langfuse_public_key, settings.langfuse_secret_key,
+        api_key, settings.langfuse_public_key, settings.langfuse_secret_key,
         settings.entry_id, payload.get("entry_id"), payload.get("team_name"),
         snapshot_dir.resolve(), settings.data_dir.resolve(), PROJECT_ROOT,
         Path.home(),
@@ -184,7 +184,7 @@ def sanitise_messages(messages: list, private_values=None):
 
 
 def build_run_metadata(manifest, system_prompt, team_tools, session_id,
-                       model, run_kind="manual", case_id=None,
+                       model, provider, run_kind="manual", case_id=None,
                        run_id: str | None = None,
                        prompt_name=None, prompt_version=None,
                        prompt_hash=None):
@@ -224,7 +224,7 @@ def build_run_metadata(manifest, system_prompt, team_tools, session_id,
         "code_commit": str(git.get("commit") or "unknown"),
         "code_dirty": code_dirty,
         "model": str(model),
-        "provider": "ollama",
+        "provider": str(provider),
         "prompt_name": str(prompt_name if prompt_name is not None else "unknown"),
         "prompt_version": str(
             prompt_version if prompt_version is not None else "unknown"),

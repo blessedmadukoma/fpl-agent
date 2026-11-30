@@ -17,7 +17,7 @@ from fpl.config import Settings
     SimpleNamespace(prompt_tokens=0, completion_tokens=0),
 ])
 def test_generation_records_filtered_copies_and_real_usage(tmp_path, monkeypatch, fake_langfuse, usage):
-    settings = Settings(entry_id=None, data_dir=tmp_path, ollama_model="fixture-model")
+    settings = Settings(entry_id=None, data_dir=tmp_path, llm_model="fixture-model")
     messages = [
         {"role": "system", "content": "Local system prompt"},
         {"role": "user", "content": "Private Team: secret-token"},
@@ -76,7 +76,7 @@ def test_generation_keeps_tool_requests_without_leaking_private_arguments(tmp_pa
 
 
 def test_model_request_stops_waiting_after_the_timeout(tmp_path, monkeypatch, fake_langfuse):
-    settings = Settings(entry_id=None, data_dir=tmp_path, ollama_model="fixture-model")
+    settings = Settings(entry_id=None, data_dir=tmp_path, llm_model="fixture-model")
     reply = ChatCompletionMessage(role="assistant", content="Hello.")
     api = MagicMock()
     api.chat.completions.create.return_value = SimpleNamespace(

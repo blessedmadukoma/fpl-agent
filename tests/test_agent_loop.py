@@ -54,7 +54,7 @@ def no_network(monkeypatch):
 def runtime(tmp_path, monkeypatch, fake_langfuse):
     """Replace model and tool execution, but retain real argument validation."""
     settings = Settings(
-        entry_id=None, data_dir=tmp_path, ollama_api_key="test-ollama-secret",
+        entry_id=None, data_dir=tmp_path, llm_api_key="test-ollama-secret",
         langfuse_public_key="test-lf-public", langfuse_secret_key="test-lf-secret",
     )
     snapshot_dir = tmp_path / "chosen-snapshot"

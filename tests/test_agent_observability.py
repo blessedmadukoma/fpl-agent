@@ -85,7 +85,7 @@ def test_private_values_are_selected_without_redacting_public_squad_fields(tmp_p
         "squad": [{"name": "Verbruggen", "element": 109}],
     }), encoding="utf-8")
     settings = Settings(entry_id=1234567, data_dir=tmp_path,
-                        ollama_api_key="ollama", langfuse_secret_key="lf-secret")
+                        llm_api_key="ollama", langfuse_secret_key="lf-secret")
     private = observability.private_values_for_run(settings, snapshot)
 
     assert "1234567" in private
@@ -114,15 +114,15 @@ def test_metadata_uses_current_git_revision_and_stable_hashes(monkeypatch):
                 "git": {"commit": "snapshot-creation-commit"}}
     tools = [{"name": "get_my_team", "parameters": {"type": "object"}}]
     metadata = observability.build_run_metadata(
-        manifest, "Actual system prompt", tools, "anonymous-session", "fixture-model",
+        manifest, "Actual system prompt", tools, "anonymous-session", "fixture-model", "ollama",
         prompt_name="fpl-system", prompt_version=1,
     )
     reordered = [{"parameters": {"type": "object"}, "name": "get_my_team"}]
     same = observability.build_run_metadata(
-        manifest, "Actual system prompt", reordered, "other-session", "fixture-model")
+        manifest, "Actual system prompt", reordered, "other-session", "fixture-model", "ollama")
     changed = observability.build_run_metadata(
         manifest, "Changed system prompt", tools + [{"name": "another"}],
-        "session", "fixture-model")
+        "session", "fixture-model", "ollama")
 
     assert metadata["code_commit"] == "current-code-commit"
     assert metadata["code_dirty"] == "true"
@@ -140,7 +140,7 @@ def test_unknown_git_state_is_not_reported_as_clean(monkeypatch):
     monkeypatch.setattr(observability, "git_metadata", lambda: {
         "commit": None, "dirty": None,
     })
-    metadata = observability.build_run_metadata({}, "Prompt", [], "session", "model")
+    metadata = observability.build_run_metadata({}, "Prompt", [], "session", "model", "ollama")
     assert metadata["code_commit"] == "unknown"
     assert metadata["code_dirty"] == "unknown"
     assert metadata["db_hash"] == "unknown"
@@ -153,11 +153,12 @@ def test_evaluation_metadata_includes_run_and_case_ids(monkeypatch):
         "commit": "test-commit", "dirty": False,
     })
     metadata = observability.build_run_metadata(
-        {}, "Prompt", [], "test-run", "fixture-model",
+        {}, "Prompt", [], "test-run", "fixture-model", "openai",
         run_kind="evaluation", run_id="test-run", case_id="bank",
     )
 
     assert metadata["run_kind"] == "evaluation"
+    assert metadata["provider"] == "openai"
     assert metadata["run_id"] == "test-run"
     assert metadata["case_id"] == "bank"
     assert metadata["session_id"] == "test-run"

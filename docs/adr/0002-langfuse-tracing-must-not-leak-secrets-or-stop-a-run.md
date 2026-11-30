@@ -20,7 +20,7 @@ Each entry gives the file, the symbol and the line of code that the reason was a
   - Do not emit disconnected child traces after root setup failure.
 - `src/fpl/agent/observability.py` › `smoke_test` › `try:`
   - This diagnostic must fail on recording errors, unlike normal FPL runs.
-- `src/fpl/agent/observability.py` › `private_values_for_run` › `ollama_key = settings.ollama_api_key if settings.ollama_api_key != ...`
+- `src/fpl/agent/observability.py` › `private_values_for_run` › `api_key = settings.llm_api_key if settings.llm_api_key != "ollama" else ""`
   - 'ollama' is the documented, non-secret placeholder for a local endpoint.
 - `src/fpl/agent/observability.py` › `get_matching_prompt` › `logger.warning(`
   - Do not log exception text: HTTP errors can contain credentials or paths.

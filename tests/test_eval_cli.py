@@ -32,9 +32,9 @@ def evaluation(tmp_path, monkeypatch):
     settings = Settings(
         entry_id=None,
         data_dir=tmp_path / "data",
-        ollama_model="fixture-model",
-        ollama_base_url="http://example.invalid/v1/",
-        ollama_api_key="private-ollama-key",
+        llm_model="fixture-model",
+        llm_base_url="http://example.invalid/v1/",
+        llm_api_key="private-ollama-key",
         langfuse_secret_key="private-langfuse-key",
     )
     snapshot = tmp_path / "snapshots" / "frozen-snapshot"
@@ -256,14 +256,15 @@ def test_make_recipe_uses_supported_flags_and_provider_environment():
             make, "-n", "eval-baseline", "FPL=fpl",
             "EVAL_DATASET=fixture-cases.jsonl",
             "EVAL_SNAPSHOT=fixture-snapshot", "EVAL_RUN=fixture-run",
-            "EVAL_OLLAMA_MODEL=fixture-model",
+            "EVAL_PROVIDER=openai", "EVAL_MODEL=fixture-model",
             "EVAL_ENDPOINT=http://example.invalid/v1/",
         ],
         cwd=root, capture_output=True, text=True, check=True,
     )
     assert shlex.split(result.stdout.replace("\\\n", " ")) == [
-        "OLLAMA_MODEL=fixture-model",
-        "OLLAMA_BASE_URL=http://example.invalid/v1/",
+        "LLM_PROVIDER=openai",
+        "LLM_MODEL=fixture-model",
+        "LLM_BASE_URL=http://example.invalid/v1/",
         "fpl", "eval", "--cases", "fixture-cases.jsonl",
         "--snapshot", "data/evals/snapshots/fixture-snapshot",
         "--run-id", "fixture-run",

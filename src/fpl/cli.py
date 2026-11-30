@@ -63,8 +63,7 @@ def cmd_doctor(settings: Settings, args) -> None:
     print(
         f"Entry ID     {settings.entry_id or 'NOT SET: add FPL_ENTRY_ID to .env'}")
     print(f"Data folder  {settings.data_dir}")
-    print(
-        f"Ollama URL and model configured: {'yes' if settings.ollama_base_url and settings.ollama_model else 'No'}")
+    print(f"LLM          {settings.llm_provider}, model {settings.llm_model or 'NOT SET: add LLM_MODEL to .env'}")
     print(
         f"LangFuse URL and keys: {'yes' if settings.langfuse_base_url and settings.langfuse_public_key and settings.langfuse_secret_key  else 'No'}")
 
@@ -352,7 +351,8 @@ def cmd_eval(settings: Settings, args):
             team_tools=tool_definitions(),
             session_id=args.run_id,
             run_id=args.run_id,
-            model=settings.ollama_model,
+            model=settings.llm_model,
+            provider=settings.llm_provider,
             run_kind="evaluation",
         )
     except Exception as exc:
@@ -365,7 +365,7 @@ def cmd_eval(settings: Settings, args):
         "dataset_hash": calculate_file_sha256(args.cases),
         "case_count": len(cases),
         "creation_time": datetime.now(timezone.utc).isoformat(),
-        "model_endpoint": settings.ollama_base_url,
+        "model_endpoint": settings.llm_base_url,
         "prompt_file": SYSTEM_PROMPT_PATH.name,
         "temperature": settings.temperature
     })
