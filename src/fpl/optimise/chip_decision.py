@@ -11,6 +11,7 @@ from typing import Literal
 import pandas as pd
 
 from fpl.optimise.chips import chip_values
+from fpl.optimise.solver import SolverSettings
 from fpl.team_state import TeamState
 
 CHIPS = {
@@ -19,6 +20,7 @@ CHIPS = {
     "freehit": ("Free Hit", "free_hit"),
     "wildcard": ("Wildcard", None),
 }
+DECAY = SolverSettings.decay
 
 
 @dataclass(frozen=True)
@@ -88,7 +90,7 @@ def assess_chips(
 
 
 def decide_chips(values: pd.DataFrame, team: TeamState, first_gw: int) -> ChipDecision:
-    """Maximise incremental EP with one chip per GW and one use per chip.
+    """Maximise discounted incremental EP with one chip per GW and one use per chip.
 
     This schedules a fixed squad. It does not jointly optimise permanent
     transfers, Wildcards, or the future consequences of a Free Hit.
@@ -99,6 +101,7 @@ def decide_chips(values: pd.DataFrame, team: TeamState, first_gw: int) -> ChipDe
         "Uses the selected first-GW squad unchanged in future GWs; rerun after transfers or team news.",
         "Uses current availability and minutes estimates; future injury recovery is not forecast.",
         "Schedules at most one valued chip per GW within its availability window.",
+        f"Discounts each later GW by {DECAY} when it chooses the schedule; reported gains are not discounted.",
         "Wildcard is not valued. Free Hit requires review because it changes and then restores the squad.",
         "Starting-XI EP and the transfer objective exclude chip effects; gains are reported separately.",
     ]
@@ -131,7 +134,8 @@ def decide_chips(values: pd.DataFrame, team: TeamState, first_gw: int) -> ChipDe
     schedules = product(*(choices[chip] for chip in chips))
 
     def score(schedule):
-        total = sum(gains[chip][gw] for chip, gw in zip(chips, schedule) if gw is not None)
+        total = sum(gains[chip][gw] * DECAY ** (gw - first_gw)
+                    for chip, gw in zip(chips, schedule) if gw is not None)
         return round(total, 12), tuple(-gw if gw is not None else -39 for gw in schedule)
 
     legal = (schedule for schedule in schedules

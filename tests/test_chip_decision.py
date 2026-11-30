@@ -50,6 +50,20 @@ def test_one_chip_per_gw_uses_best_total_instead_of_greedy_gain():
     assert planned == {"3xc": 9, "bboost": 10}
 
 
+def test_a_small_later_gain_does_not_delay_a_chip():
+    result = decide_chips(values(bb=(11.75, 12.51)), team(("bboost",)), 9)
+    assert result.action == "use"
+    assert result.chip == "bboost"
+    option = next(option for option in result.options if option.available)
+    assert (option.best_gw, option.planned_gw, option.planned_gain) == (10, 9, 11.75)
+
+
+def test_a_large_later_gain_still_saves_the_chip():
+    result = decide_chips(values(bb=(8, 12)), team(("bboost",)), 9)
+    assert result.action == "save"
+    assert next(option for option in result.options if option.available).planned_gw == 10
+
+
 def test_expiry_prevents_deferring_to_a_higher_value_after_the_window():
     result = decide_chips(values(tc=(5, 100)), team(("3xc",), expiry=9), 9)
     assert result.action == "use"

@@ -38,6 +38,8 @@ Each entry gives the file, the symbol and the line of code that the reason was a
   - XI + captain, no bench
 - `src/fpl/optimise/solver.py` › `optimise` › `if i == 0:`
   - Free transfers (H.9): hits for transfers beyond the free ones, then roll over
+- `src/fpl/optimise/chip_decision.py` › module › `DECAY = SolverSettings.decay`
+  - A small projected gain later must not delay a chip, as in the transfer objective.
 - `src/fpl/recommend.py` › `Recommendation` › `plan: Plan`
   - transfers allowed in every GW
 - `src/fpl/recommend.py` › `Recommendation` › `hold: Plan`
