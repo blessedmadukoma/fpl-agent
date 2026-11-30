@@ -28,7 +28,7 @@ from fpl.agent.schemas import (
 )
 from fpl.context import load_context
 from fpl.optimise.chip_decision import chip_projection_gws
-from fpl.optimise.chips import chip_values
+from fpl.optimise.chips import best_gws, chip_values
 from fpl.optimise.solver import SolverSettings
 from fpl.projections import registry
 from fpl.projections.horizon import horizon_table
@@ -287,18 +287,15 @@ def get_chip_values(
     values = chip_values(projected, ctx.state, team)
     rows = [ChipGwValues(**row) for row in values.to_dict(orient="records")]
 
-    best_gws = {
-        chip: int(values.loc[values[chip].idxmax(), "gw"])
-        for chip in ("triple_captain", "bench_boost", "free_hit")
-    }
     return ChipValuesResult(
         **_metadata(snapshot_context), model=request.model, values=rows,
-        best_gws=best_gws, available_chips=list(team.chips_available),
+        best_gws=best_gws(values, ["triple_captain", "bench_boost", "free_hit"]),
+        available_chips=list(team.chips_available),
         assumptions=[
             "Uses the current frozen squad in every GW; future transfers are not planned.",
             "Values are hypothetical gains even for chips that are no longer available.",
             "The existing optimiser includes its default bench weight in squad selection.",
-            "For equal chip values, best_gws selects the earliest GW.",
+            "best_gws discounts each later GW by 0.9, as the transfer solver does; ties select the earliest GW.",
         ],
     )
 

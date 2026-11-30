@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import pandas as pd
 
+from fpl.optimise.chips import best_gws
+
 POSITION_ORDER = {"GKP": 0, "DEF": 1, "MID": 2, "FWD": 3}
 
 
@@ -183,10 +185,9 @@ def print_chips(values: pd.DataFrame, team) -> None:
         f"Chip values for {team.team_name}'s current squad (expected points the chip adds)")
     print(table(values, "{:.1f}"))
     print()
-    for chip in ("triple_captain", "bench_boost", "free_hit"):
-        best = values.loc[values[chip].idxmax()]
-        print(
-            f"Best GW for {chip.replace('_', ' ')}: GW{int(best.gw)} (+{best[chip]:.1f})")
+    for chip, gw in best_gws(values, ["triple_captain", "bench_boost", "free_hit"]).items():
+        gain = values.loc[values.gw == gw, chip].iloc[0]
+        print(f"Best GW for {chip.replace('_', ' ')}: GW{gw} (+{gain:.1f})")
     print(
         f"Chips still available: {', '.join(team.chips_available) or 'none'}")
 

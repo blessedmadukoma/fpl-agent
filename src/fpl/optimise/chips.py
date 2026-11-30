@@ -39,5 +39,6 @@ def chip_values(ep: pd.DataFrame, players: pd.DataFrame, team: TeamState) -> pd.
 
 
 def best_gws(values: pd.DataFrame, chips: list[str]) -> dict[str, int]:
-    """The highest-value GW for each chip you still have"""
-    return {chip: int(values.loc[values[chip].idxmax(), "gw"]) for chip in chips}
+    """The best GW for each chip after a 0.9 discount per later GW; ties go to the earliest."""
+    weight = SolverSettings.decay ** (values["gw"] - values["gw"].min())
+    return {chip: int(values.loc[(values[chip] * weight).idxmax(), "gw"]) for chip in chips}

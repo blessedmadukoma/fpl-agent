@@ -4,6 +4,8 @@ import pandas as pd
 import pytest
 
 from fpl.optimise.chip_decision import assess_chips, chip_projection_gws, decide_chips
+from fpl.optimise.chips import best_gws
+from fpl.report import print_chips
 from fpl.report import print_chip_decision
 from fpl.team_state import TeamState
 
@@ -135,3 +137,11 @@ def test_report_exposes_decision_timing_expiry_and_unassessed_wildcard(capsys):
     assert "now +3.00 EP; planned GW10, +7.00 EP; expires GW10" in output
     assert "Wildcard" in output and "not valued" in output
     assert "separate" in output
+
+
+def test_best_gws_and_the_chip_report_discount_later_gws(capsys):
+    frame = values((13, 14, 15), tc=(5, 5, 7), bb=(11.75, 11.17, 12.51), fh=(1, 9, 2))
+    assert best_gws(frame, ["triple_captain", "bench_boost", "free_hit"]) == {
+        "triple_captain": 15, "bench_boost": 13, "free_hit": 14}
+    print_chips(frame.assign(your_xi=50.0), team(("bboost",)))
+    assert "Best GW for bench boost: GW13 (+11.8)" in capsys.readouterr().out
