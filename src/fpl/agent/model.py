@@ -2,6 +2,7 @@ from pathlib import Path
 
 from langfuse import Langfuse
 from openai import Omit, OpenAI, omit
+from openai.types.chat import ChatCompletionMessage
 from openai.types.chat.chat_completion_message_param import ChatCompletionMessageParam
 from openai.types.chat.chat_completion_tool_union_param import (
     ChatCompletionToolUnionParam,
@@ -36,6 +37,37 @@ def message_client(message: str) -> list[ChatCompletionMessageParam]:
     return messages
 
 
+def responses_request(client: OpenAI, model: str, messages: list[ChatCompletionMessageParam],
+                      tools: list[ChatCompletionToolUnionParam] | Omit):
+    """Send chat messages through the Responses API and return the reply as a chat message."""
+    items = []
+    for message in messages:
+        if message["role"] == "tool":
+            items.append({"type": "function_call_output",
+                          "call_id": message["tool_call_id"], "output": message["content"]})
+            continue
+        if message.get("content"):
+            items.append({"role": message["role"], "content": message["content"]})
+        for call in message.get("tool_calls", ()):
+            items.append({"type": "function_call", "call_id": call["id"],
+                          "name": call["function"]["name"], "arguments": call["function"]["arguments"]})
+
+    response = client.responses.create(
+        model=model,
+        input=items,
+        tools=omit if tools is omit else [
+            {"type": "function", "strict": False, **tool["function"]} for tool in tools],
+        store=False,
+    )
+    calls = [{"id": item.call_id, "type": "function",
+              "function": {"name": item.name, "arguments": item.arguments}}
+             for item in response.output if item.type == "function_call"]
+    reply = ChatCompletionMessage(role="assistant", content=response.output_text or None,
+                                  tool_calls=calls or None)
+    usage = None if response.usage is None else (response.usage.input_tokens, response.usage.output_tokens)
+    return reply, usage
+
+
 def model_request(settings: Settings, lf_client: Langfuse | None, messages: list[ChatCompletionMessageParam],
                   tools: list[ChatCompletionToolUnionParam] | Omit = omit, private_values: tuple[str, ...] = ()):
     client = OpenAI(
@@ -53,29 +85,31 @@ def model_request(settings: Settings, lf_client: Langfuse | None, messages: list
             },
         })
 
-        response = client.chat.completions.create(
-            model=settings.llm_model,
-            messages=(messages),
-            tools=tools,
-            stream=False,
-            temperature=settings.temperature
-        )
+        if settings.llm_provider == "openai":
+            reply, usage = responses_request(client, settings.llm_model, messages, tools)
+        else:
+            response = client.chat.completions.create(
+                model=settings.llm_model,
+                messages=(messages),
+                tools=tools,
+                stream=False,
+                temperature=settings.temperature
+            )
+            reply = response.choices[0].message
+            usage = None if response.usage is None else (
+                response.usage.prompt_tokens, response.usage.completion_tokens)
 
         safe_update(generation_span, lambda: {
-            "output": sanitise_trace_data(response.choices[0].message.model_dump(
+            "output": sanitise_trace_data(reply.model_dump(
                 include={"content", "tool_calls"},
                 mode="json",
                 exclude_none=True,
             ), private_values),
         })
 
-        response_usage = response.usage
-        if response_usage is not None:
+        if usage is not None:
             safe_update(generation_span, lambda: {
-                "usage_details": {
-                    "input": response_usage.prompt_tokens,
-                    "output": response_usage.completion_tokens,
-                },
+                "usage_details": {"input": usage[0], "output": usage[1]},
             })
 
-    return response.choices[0].message
+    return reply

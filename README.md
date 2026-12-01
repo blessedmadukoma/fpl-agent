@@ -33,7 +33,7 @@ flowchart LR
 How a question is answered:
 
 1. `fpl ask-current` refreshes the FPL data and odds, fills missing history and freezes the database into a snapshot. `fpl ask` uses an existing snapshot instead.
-2. The agent loop sends the system prompt (`src/fpl/agent/prompts/system-v2.md`), the question and the tool schemas to the model through the OpenAI chat completions API. Ollama and OpenAI both serve this API.
+2. The agent loop sends the system prompt (`src/fpl/agent/prompts/system-v2.md`), the question and the tool schemas to the model. Ollama gets them through the chat completions API. OpenAI gets them through the Responses API, because GPT reasoning models accept tools only there.
 3. When the model calls a tool, the loop validates the arguments against the Pydantic schemas in `src/fpl/agent/schemas.py`, runs the tool on the snapshot and sends the result back to the model.
 4. The loop returns the first reply that has no tool call. It allows at most four model calls per question and raises an error after that.
 5. If the application sets a horizon (`--horizon`), that value replaces the model's `horizon` argument.
@@ -80,7 +80,7 @@ make load-history      # last season and the pre-deadline snapshots
 | `LLM_BASE_URL` | Optional. Default: `http://localhost:11434/v1/` for `ollama`, `https://api.openai.com/v1/` for `openai`. Set `https://ollama.com/v1/` for Ollama Cloud. |
 | `LLM_MODEL` | Model name, for example `gemma4:12b` or `kimi-k3.1-pro:cloud`. |
 | `LLM_API_KEY` | Needed for Ollama Cloud and OpenAI. |
-| `TEMPERATURE` | Sampling temperature sent to the model. Default: `0`. Set `TEMPERATURE=1` to reproduce the Step 18 runs, which used the model's default of 1. |
+| `TEMPERATURE` | Sampling temperature sent to the model. Default: `0`. Not sent with `openai`, because GPT reasoning models reject it. Set `TEMPERATURE=1` to reproduce the Step 18 runs, which used the model's default of 1. |
 | `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, `LANGFUSE_BASE_URL` | Langfuse tracing. |
 | `LANGFUSE_TRACING_ENABLED` | `false` turns tracing off; the model still runs. Default: `true`. |
 

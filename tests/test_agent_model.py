@@ -92,3 +92,55 @@ def test_model_request_stops_waiting_after_the_timeout(tmp_path, monkeypatch, fa
     model.model_request(settings, fake_langfuse, [{"role": "user", "content": "Hi"}])
 
     assert client_options["timeout"] == model.REQUEST_TIMEOUT_SECONDS == 120
+
+
+def openai_api(monkeypatch, output, output_text):
+    api = MagicMock()
+    api.responses.create.return_value = SimpleNamespace(
+        output=output, output_text=output_text,
+        usage=SimpleNamespace(input_tokens=30, output_tokens=4))
+    monkeypatch.setattr(model, "OpenAI", lambda **kwargs: api)
+    return api
+
+
+def test_openai_sends_the_chat_history_through_the_responses_api(tmp_path, monkeypatch, fake_langfuse):
+    settings = Settings(entry_id=None, data_dir=tmp_path, llm_provider="openai")
+    call = {"id": "call_1", "type": "function", "function": {"name": "get_my_team", "arguments": "{}"}}
+    messages = [
+        {"role": "system", "content": "Prompt"},
+        {"role": "user", "content": "Bank?"},
+        {"role": "assistant", "tool_calls": [call]},
+        {"role": "tool", "tool_call_id": "call_1", "content": '{"bank_in_tenths": 48}'},
+    ]
+    function = {"name": "get_my_team", "description": "Team.", "parameters": {"type": "object"}}
+    api = openai_api(monkeypatch, [
+        SimpleNamespace(type="reasoning"),
+        SimpleNamespace(type="function_call", call_id="call_2", name="get_my_team", arguments="{}"),
+    ], "")
+
+    reply = model.model_request(settings, fake_langfuse, messages, [{"type": "function", "function": function}])
+
+    sent = api.responses.create.call_args.kwargs
+    assert sent["input"] == [
+        {"role": "system", "content": "Prompt"},
+        {"role": "user", "content": "Bank?"},
+        {"type": "function_call", "call_id": "call_1", "name": "get_my_team", "arguments": "{}"},
+        {"type": "function_call_output", "call_id": "call_1", "output": '{"bank_in_tenths": 48}'},
+    ]
+    assert sent["tools"] == [{"type": "function", "strict": False, **function}]
+    assert sent["store"] is False
+    assert "temperature" not in sent
+    api.chat.completions.create.assert_not_called()
+    assert reply.content is None
+    assert (reply.tool_calls[0].id, reply.tool_calls[0].function.name) == ("call_2", "get_my_team")
+    recorded = {key: value for update in fake_langfuse.observations[0].updates for key, value in update.items()}
+    assert recorded["usage_details"] == {"input": 30, "output": 4}
+
+
+def test_openai_text_reply_ends_the_turn(tmp_path, monkeypatch, fake_langfuse):
+    settings = Settings(entry_id=None, data_dir=tmp_path, llm_provider="openai")
+    openai_api(monkeypatch, [SimpleNamespace(type="message")], "You have £4.8m.")
+
+    reply = model.model_request(settings, fake_langfuse, [{"role": "user", "content": "Bank?"}])
+    assert reply.content == "You have £4.8m."
+    assert reply.tool_calls is None
