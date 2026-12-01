@@ -17,7 +17,7 @@ class Shell:
     snapshot_gw: int
     snapshot_created_at: datetime
     pilot_model: str
-    pilot_temperature: float
+    pilot_temperature: float | None
 
 
 @dataclass

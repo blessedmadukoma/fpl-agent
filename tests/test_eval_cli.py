@@ -5,6 +5,7 @@ import shlex
 import shutil
 import socket
 import subprocess
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock
@@ -71,7 +72,7 @@ def evaluation(tmp_path, monkeypatch):
             "--snapshot", str(snapshot), "--run-id", "test-run",
         ],
     )
-    monkeypatch.setattr(cli, "load_settings", lambda: settings)
+    monkeypatch.setattr(cli, "load_settings", lambda: runtime.settings)
     monkeypatch.setattr(cli, "validate_snapshot", lambda path: manifest)
     monkeypatch.setattr(cli, "read_manifest", lambda path: manifest)
     monkeypatch.setattr(observability, "git_metadata", lambda: {
@@ -88,7 +89,7 @@ def evaluation(tmp_path, monkeypatch):
         supplied_settings, question, directory, tool_calls,
         run_id, case_id, trace_context,
     ):
-        assert supplied_settings is settings
+        assert supplied_settings is runtime.settings
         assert directory == snapshot
         assert run_id == "test-run"
         saved_manifest = load_cases(root / "test-run-manifest.jsonl")
@@ -157,12 +158,21 @@ def test_eval_runs_once_and_saves_manifest_results_and_scores(
     assert details["case_count"] == 2
     assert details["prompt_file"] == "system-v3.md"
     assert details["creation_time"].endswith("+00:00")
+    assert details["temperature"] == 0.0
     assert "Saved 2 records." in capsys.readouterr().out
     for path in evaluation.root.glob("*.jsonl"):
         text = path.read_text(encoding="utf-8")
         assert "private-ollama-key" not in text
         assert "private-langfuse-key" not in text
         assert "private-failure-message" not in text
+
+
+def test_openai_run_records_no_temperature(evaluation):
+    evaluation.settings = replace(evaluation.settings, llm_provider="openai")
+
+    cli.main(evaluation.arguments)
+
+    assert load_cases(evaluation.root / "test-run-manifest.jsonl")[0]["temperature"] is None
 
 
 @pytest.mark.parametrize("suffix", [
