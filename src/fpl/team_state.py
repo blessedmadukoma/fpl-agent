@@ -84,8 +84,9 @@ def reconstruct(client: FplClient, entry_id: int, players: pd.DataFrame, next_gw
     )
 
     max_free = 1 + boot["game_config"]["rules"]["max_extra_free_transfers"]
+    paid = [t for t in applied if chips_by_gw.get(t["event"]) != "wildcard"]
     free = free_transfers(
-        history["current"], chips_by_gw, entry["started_event"], max_free) - len(applied)
+        history["current"], chips_by_gw, entry["started_event"], max_free) - len(paid)
 
     return TeamState(
         entry_id=entry_id,
