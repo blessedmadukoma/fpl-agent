@@ -13,7 +13,7 @@
 {% macro missing(text="n/a") -%}<span class="none">{{ text }}</span>{%- endmacro %}
 
 {% macro ratio(value, otherwise="n/a") -%}
-{% if value is none %}{{ missing(otherwise) }}{% else %}<span{% if value.passed == value.total %} class="full"{% endif %}>{{ value.passed }} / {{ value.total }}</span>{% endif %}
+{% if value is none %}{{ missing(otherwise) }}{% else %}<span{% if value[0] == value[1] %} class="full"{% endif %}>{{ value[0] }} / {{ value[1] }}</span>{% endif %}
 {%- endmacro %}
 
 {% macro measure(pattern, value) -%}

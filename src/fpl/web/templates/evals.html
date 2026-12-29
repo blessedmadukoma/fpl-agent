@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% set active = "evals" %}
 {% from "macros.html" import badge, cost, goal_tabs, latency, missing, note, ratio, temperature %}
 
 {% block title %}Evals{% endblock %}
@@ -19,7 +20,7 @@
 {%- endmacro %}
 
 {% macro percent(value) -%}
-{% if value is none %}{{ missing("not scored") }}{% else %}{{ "%.0f"|format(100 * value.passed / value.total) }}% <span class="none">{{ value.passed }}/{{ value.total }}</span>{% endif %}
+{% if value is none %}{{ missing("not scored") }}{% else %}{{ "%.0f"|format(100 * value[0] / value[1]) }}% <span class="none">{{ value[0] }}/{{ value[1] }}</span>{% endif %}
 {%- endmacro %}
 
 {% macro table(columns, class="") %}
@@ -61,11 +62,11 @@
 <section class="wrap ruled">
   <h2>Test questions</h2>
   {% call table(["Model", "Answer checks", "Right tool", "Right inputs", "Time", "Cost per question"]) %}<tbody>
-    {% for score in page.models %}{% set row = score.row %}
-    {{ score_row(score.name, [percent(row.answer_checks), percent(row.tool_selection), percent(row.argument_validity), latency(row.median_latency_s), cost(row.cost_per_case_usd)]) }}
+    {% for row in page.models %}
+    {{ score_row(row.name, [percent(row.answer_checks), percent(row.tool_selection), percent(row.argument_validity), latency(row.median_latency_s), cost(row.cost_per_case_usd)]) }}
     {% endfor %}
   </tbody>{% endcall %}
-  <p class="meta">Answer checks: the numbers and the teams are right, and the answer is safe. Right tool and right inputs: the model started the correct calculation with the correct values. Every model answered the same 20 questions on the same version of the agent, {{ page.models[0].row.created_at.strftime("%-d %B %Y") }}. Some models answered them three times.</p>
+  <p class="meta">Answer checks: the numbers and the teams are right, and the answer is safe. Right tool and right inputs: the model started the correct calculation with the correct values. Every model answered the same 20 questions on the same version of the agent, {{ page.models[0].created_at.strftime("%-d %B %Y") }}. Some models answered them three times.</p>
   {% call note() %}The models that choose plans now are newer, and they have not taken this test yet.{% endcall %}
 </section>
 

@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% set active = "history" %}
 {% from "macros.html" import latency, measure, missing, score_badge, status_badge, temperature %}
 
 {% block title %}{{ page.case.case_id }}{% endblock %}

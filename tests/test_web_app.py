@@ -41,18 +41,18 @@ def test_evals_page_adds_up_the_runs():
 def test_evals_compare_the_models_on_one_version_of_the_agent():
     scores = web.compare_models()
 
-    assert {score.row.commit for score in scores} == {"5642741"}
-    assert [score.name for score in scores][:2] == ["GLM 5.3", "GPT-OSS 120B"]
-    assert (scores[0].row.answer_checks.passed, scores[0].row.answer_checks.total) == (60, 60)
+    assert {score["commit"] for score in scores} == {"5642741"}
+    assert [score["name"] for score in scores][:2] == ["GLM 5.3", "GPT-OSS 120B"]
+    assert scores[0]["answer_checks"] == (60, 60)
 
 
 def test_live_scores_use_finished_gameweeks_for_the_points():
     [projection, glm] = web.live_scores(live_choices(), "week")
     [waiting] = web.live_scores(live_choices(), "season")
 
-    assert (projection.name, projection.actual, projection.against_projection) == ("Projection model", 58, 0)
-    assert (glm.name, glm.actual, glm.against_projection) == ("GLM 5.4", 51, -7)
-    assert (waiting.choices, waiting.finished, waiting.actual) == (1, 0, None)
+    assert (projection["name"], projection["actual"], projection["against_projection"]) == ("Projection model", 58, 0)
+    assert (glm["name"], glm["actual"], glm["against_projection"]) == ("GLM 5.4", 51, -7)
+    assert (waiting["choices"], waiting["actual"]) == (1, None)
 
 
 def test_history_shows_the_live_choices_without_the_team():

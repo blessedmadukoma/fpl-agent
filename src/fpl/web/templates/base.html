@@ -13,7 +13,7 @@
 <header class="topbar wrap">
   <a class="brand" href="/">FPL agent</a>
   <nav class="tabs" aria-label="Pages">
-    {% for tab in ["team", "evals", "history"] %}<a href="/{{ tab }}"{% if page.active == tab %} aria-current="page"{% endif %}>{{ tab|capitalize }}</a>{% endfor %}
+    {% for tab in ["team", "evals", "history"] %}<a href="/{{ tab }}"{% if active == tab %} aria-current="page"{% endif %}>{{ tab|capitalize }}</a>{% endfor %}
   </nav>
   <button class="theme-toggle" type="button" data-theme-toggle aria-label="Switch between light and dark" title="Switch between light and dark">{% include "icons/theme.svg" %}</button>
 </header>

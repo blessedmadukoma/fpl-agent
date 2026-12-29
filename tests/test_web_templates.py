@@ -5,12 +5,13 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from fixtures.web.pages import (
-    answer_page, evals_page, finished_view, gameweek_plan, history_page, live_page, move, saved_week, team_page, team_view,
+    answer_page, finished_view, gameweek_plan, live_choices, move, saved_week, team_page, team_view,
 )
 
 from fpl.live import OwnResult
 from fpl.news import PlayerNews
 from fpl.plans import SavedPlan
+from fpl.web.app import evals_page, questions_page
 from fpl.web.templating import templates
 
 
@@ -19,11 +20,11 @@ def render(name, page):
 
 
 def test_evals_page_shows_the_latest_run_and_the_groups():
-    html = render("evals.html", evals_page())
+    html = render("evals.html", evals_page(live_choices()))
 
     assert "18 / 20" in html
     assert "100% <span" in html
-    assert "-2.5" in html and "waiting" in html
+    assert "-7.0" in html and "waiting" in html
     assert "3 runs of 20 cases" in html
     assert "step19d-glm-5-3-cloud-t0-r3" in html
     assert "not reviewed" in html and "not scored" in html
@@ -31,8 +32,8 @@ def test_evals_page_shows_the_latest_run_and_the_groups():
 
 
 def test_history_fragment_holds_only_the_results():
-    full = render("tests.html", history_page())
-    fragment = render("tests_results.html", history_page())
+    full = render("tests.html", questions_page())
+    fragment = render("tests_results.html", questions_page())
 
     assert full.count('id="history-count"') == 1
     assert "<html" not in fragment
@@ -42,8 +43,8 @@ def test_history_fragment_holds_only_the_results():
 
 def test_answer_page_renders_markdown_and_escapes_html():
     page = answer_page()
-    page.case.answer = "**Bold** <script>alert(1)</script>"
-    page.case.question = "<b>Question</b>"
+    page["case"].answer = "**Bold** <script>alert(1)</script>"
+    page["case"].question = "<b>Question</b>"
 
     html = render("answer.html", page)
 
@@ -140,9 +141,9 @@ def test_the_page_after_the_deadline():
 
 @pytest.mark.parametrize("name, page", [
     ("team.html", team_page()),
-    ("evals.html", evals_page()),
-    ("history.html", live_page()),
-    ("tests.html", history_page()),
+    ("evals.html", evals_page(live_choices())),
+    ("history.html", {"choices": live_choices()}),
+    ("tests.html", questions_page()),
     ("answer.html", answer_page()),
 ])
 def test_pages_need_no_inline_script_or_style(name, page):
@@ -190,7 +191,7 @@ def test_the_line_up_is_a_pitch_and_a_list():
 
 
 def test_history_links_every_choice_to_its_goal():
-    html = render("history.html", live_page())
+    html = render("history.html", {"choices": live_choices()})
 
     assert "for the season" in html and "for GW17 only" in html
     assert "<strong>58</strong>" in html and "after GW18" in html
