@@ -28,6 +28,7 @@ plan keeps all chips. Use only the facts below. Do not use memory for facts abou
 
 Reply with one JSON object and nothing else:
 {{"plan": "A", "captain": "name", "vice_captain": "name", "reason": "at most 40 words, with the reason to play or keep the chips"}}
+The reader does not see the letters, so name a plan by its title in the reason.
 The captain and the vice-captain must start in the plan that you choose."""
 
 
