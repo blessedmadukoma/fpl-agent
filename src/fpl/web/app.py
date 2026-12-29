@@ -8,8 +8,10 @@ import time
 from contextlib import asynccontextmanager
 from datetime import datetime
 from pathlib import Path
+from urllib.parse import parse_qs
 
 from fastapi import FastAPI, HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import PlainTextResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from prometheus_client import Histogram, start_http_server
@@ -37,6 +39,9 @@ HSTS = "max-age=31536000; includeSubDomains"
 READ_METHODS = ["GET", "HEAD"]
 DEPLOY_REQUEST = Path("/var/lib/fpl-agent/deploy-requested")
 MAX_WEBHOOK_BYTES = 1_000_000
+MAX_FORM_BYTES = 1_000
+PASSCODE_COOKIE = "ask_passcode"
+PASSCODE_COOKIE_S = 90 * 24 * 60 * 60
 
 EXPORTS = [RunExport.model_validate_json(path.read_text(
     encoding="utf-8")) for path in EXPORT_DIR.glob("*.json")]
@@ -101,6 +106,15 @@ def healthz():
     return "ok"
 
 
+async def read_body(request: Request, limit: int) -> bytes:
+    body = bytearray()
+    async for chunk in request.stream():
+        body += chunk
+        if len(body) > limit:
+            raise HTTPException(status_code=413)
+    return bytes(body)
+
+
 @app.post("/deploy")
 async def request_deploy(request: Request):
     """Ask the server to look for a new commit on main, when GitHub signed the request."""
@@ -108,12 +122,7 @@ async def request_deploy(request: Request):
     if not secret:
         raise HTTPException(status_code=503)
 
-    body = bytearray()
-    async for chunk in request.stream():
-        body += chunk
-        if len(body) > MAX_WEBHOOK_BYTES:
-            raise HTTPException(status_code=413)
-
+    body = await read_body(request, MAX_WEBHOOK_BYTES)
     expected = f"sha256={hmac.digest(secret.encode(), body, 'sha256').hex()}"
     signature = request.headers.get("X-Hub-Signature-256", "")
     if not hmac.compare_digest(expected.encode(), signature.encode()):
@@ -166,14 +175,34 @@ def team(request: Request, id: str = "", box: Box = "squad"):
     page = TeamPage(shell=shell("team"), team_id=id, box=box)
     if id:
         fill_team_page(page, request.app.state.live)
+    return team_response(request, page)
 
+
+@app.post("/team/models")
+async def ask_models(request: Request, id: str = ""):
+    """Let the language models choose a plan. Only this address can start a model request."""
+    form = parse_qs((await read_body(request, MAX_FORM_BYTES)).decode(errors="replace"))
+    passcode = form.get("passcode", [request.cookies.get(PASSCODE_COOKIE, "")])[0].strip()
+    live = request.app.state.live
+    page = TeamPage(shell=shell("team"), team_id=id, box="plans")
+    await run_in_threadpool(fill_team_page, page, live, passcode)
+
+    response = team_response(request, page)
+    if live.may_ask(passcode):
+        response.set_cookie(PASSCODE_COOKIE, passcode, max_age=PASSCODE_COOKIE_S, path="/team",
+                            secure=True, httponly=True, samesite="strict")
+    return response
+
+
+def team_response(request: Request, page: TeamPage) -> Response:
+    page.knows_passcode = request.app.state.live.may_ask(request.cookies.get(PASSCODE_COOKIE, ""))
     template = "team_result.html" if wants_fragment(request) else "team.html"
     response = templates.TemplateResponse(request, template, {"page": page})
     response.headers["Vary"] = "HX-Request"
     return response
 
 
-def fill_team_page(page: TeamPage, live: LiveTeams) -> None:
+def fill_team_page(page: TeamPage, live: LiveTeams, passcode: str | None = None) -> None:
     match = TEAM_ID.fullmatch(page.team_id)
     if match is None:
         page.error = "Enter the number of your team, or paste the link to your Points page."
@@ -182,6 +211,8 @@ def fill_team_page(page: TeamPage, live: LiveTeams) -> None:
     started_at = time.perf_counter()
     result = "failed"
     try:
+        if passcode is not None:
+            page.failed_models = ask_the_models(page, live, int(match[1]), passcode)
         page.team, page.answer = live.answer(int(match[1]), page.box)
         result = "answered"
     except LiveError as error:
@@ -192,6 +223,15 @@ def fill_team_page(page: TeamPage, live: LiveTeams) -> None:
         result = "fpl_down"
     finally:
         TEAM_ANSWER_SECONDS.labels(page.box, result).observe(time.perf_counter() - started_at)
+
+
+def ask_the_models(page: TeamPage, live: LiveTeams, entry_id: int, passcode: str) -> list[str]:
+    """A refused question must not hide the saved plans, so its reason goes into the page."""
+    try:
+        return live.ask_models(entry_id, passcode)
+    except LiveError as error:
+        page.ask_error = str(error)
+        return []
 
 
 def ratio(results: list[bool]) -> Ratio | None:

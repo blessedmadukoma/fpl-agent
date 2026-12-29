@@ -80,6 +80,7 @@ make load-history      # last season and the pre-deadline snapshots
 | `LLM_BASE_URL` | Optional. Default: `http://localhost:11434/v1/` for `ollama`, `https://api.openai.com/v1/` for `openai`. Set `https://ollama.com/v1/` for Ollama Cloud. |
 | `LLM_MODEL` | Model name, for example `gemma4:12b` or `kimi-k3.1-pro:cloud`. |
 | `LLM_API_KEY` | Needed for Ollama Cloud and OpenAI. |
+| `ASK_PASSCODE` | Web page only. A visitor must enter it before the page sends a question to the models. Without it, the page sends no model requests. |
 | `TEMPERATURE` | Sampling temperature sent to the model. Default: `0`. Not sent with `openai`, because GPT reasoning models reject it. Set `TEMPERATURE=1` to reproduce the Step 18 runs, which used the model's default of 1. |
 | `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, `LANGFUSE_BASE_URL` | Langfuse tracing. |
 | `LANGFUSE_TRACING_ENABLED` | `false` turns tracing off; the model still runs. Default: `true`. |

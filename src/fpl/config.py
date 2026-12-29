@@ -32,6 +32,7 @@ class Settings:
     llm_model: str = "gpt-oss:120b"
     llm_base_url: str = DEFAULT_BASE_URLS["ollama"]
     temperature: float = 0.0
+    ask_passcode: str = ""
 
     langfuse_public_key: str = ""
     langfuse_secret_key: str = ""
@@ -103,6 +104,7 @@ def load_settings() -> Settings:
         llm_api_key=llm_api_key,
         llm_model=llm_model,
         temperature=float(temperature) if temperature else 0.0,
+        ask_passcode=os.getenv("ASK_PASSCODE", "").strip(),
         langfuse_base_url=langfuse_base_url,
         langfuse_public_key=langfuse_public_key,
         langfuse_secret_key=langfuse_secret_key,

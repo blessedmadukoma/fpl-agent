@@ -4,7 +4,7 @@ import hmac
 
 import pytest
 from fastapi.testclient import TestClient
-from fixtures.web.pages import squad_answer, team_state
+from fixtures.web.pages import plans_answer, squad_answer, team_state
 from prometheus_client import REGISTRY
 
 from fpl.fplapi import FplUnavailable
@@ -70,7 +70,16 @@ class FakeLive:
         self.asked.append((entry_id, box))
         if self.error is not None:
             raise self.error
-        return team_state(), squad_answer()
+        return team_state(), plans_answer() if box == "plans" else squad_answer()
+
+    def may_ask(self, passcode):
+        return passcode == "right"
+
+    def ask_models(self, entry_id, passcode):
+        if not self.may_ask(passcode):
+            raise LiveError("This passcode is not correct.")
+        self.asked.append((entry_id, "models"))
+        return []
 
 
 @pytest.fixture
@@ -191,3 +200,45 @@ def test_team_page_returns_only_the_result_to_htmx():
 
 def test_team_page_refuses_an_unknown_box():
     assert client.get("/team", params={"id": "1", "box": "wildcard"}).status_code == 422
+
+
+def ask(passcode, **cookies):
+    app.state.live = FakeLive()
+    visitor = TestClient(app, base_url="https://testserver", cookies=cookies)
+    body = f"passcode={passcode}" if passcode is not None else ""
+    return visitor.post("/team/models?id=1", content=body)
+
+
+def test_the_right_passcode_asks_the_models_and_is_kept_in_a_private_cookie():
+    response = ask("right")
+
+    assert app.state.live.asked == [(1, "models"), (1, "plans")]
+    assert "HttpOnly" in response.headers["set-cookie"]
+    assert "Secure" in response.headers["set-cookie"]
+    assert "SameSite=strict" in response.headers["set-cookie"]
+
+
+@pytest.mark.parametrize("passcode", ["wrong", "", None])
+def test_no_model_is_asked_without_the_passcode(passcode):
+    response = ask(passcode)
+
+    assert app.state.live.asked == [(1, "plans")]
+    assert "This passcode is not correct." in response.text
+    assert "set-cookie" not in response.headers
+
+
+def test_a_known_visitor_does_not_enter_the_passcode_again():
+    ask(None, ask_passcode="right")
+
+    assert app.state.live.asked == [(1, "models"), (1, "plans")]
+
+
+def test_a_link_cannot_ask_the_models():
+    app.state.live = FakeLive()
+
+    assert client.get("/team/models", params={"id": "1"}).status_code == 405
+    assert app.state.live.asked == []
+
+
+def test_a_very_large_form_is_refused():
+    assert ask("x" * 2000).status_code == 413

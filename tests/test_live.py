@@ -1,14 +1,17 @@
 """Answer the team page without the network: only the FPL calls and the calculations are replaced."""
 
+from collections import Counter
 from contextlib import nullcontext
 from datetime import UTC, datetime, timedelta
 
+import duckdb
 import httpx
 import pandas as pd
 import pytest
-from fixtures.web.pages import squad_answer, team_state
+from fixtures.web.pages import gameweek_options, squad_answer, team_state
 
 from fpl import live
+from fpl.advisers import AdviserError
 from fpl.config import Settings
 from fpl.live import LiveError, LiveTeams
 from fpl.team_state import NoSquadYet
@@ -110,3 +113,53 @@ def test_another_http_error_is_not_hidden(teams, monkeypatch):
 
     with pytest.raises(httpx.HTTPStatusError):
         teams.answer(1, "squad")
+
+
+@pytest.fixture
+def models(teams, calls, monkeypatch, tmp_path):
+    asked = []
+
+    def ask(settings, model, options):
+        asked.append(model)
+        if model == "gpt-oss:120b":
+            raise AdviserError("no JSON")
+        return options.plans[1]
+
+    con = duckdb.connect()
+    monkeypatch.setattr(live, "connect", lambda settings: nullcontext(con))
+    monkeypatch.setattr(live, "connect_path", lambda path, read_only: nullcontext(con))
+    monkeypatch.setattr(live, "build_options", lambda context, con: gameweek_options())
+    monkeypatch.setattr(live, "ask", ask)
+    teams._settings = Settings(entry_id=None, data_dir=tmp_path, llm_api_key="key", ask_passcode="right")
+    return asked
+
+
+def test_each_model_chooses_once_a_day_for_a_team(teams, models):
+    assert teams.ask_models(1, "right") == ["GPT-OSS 120B"]
+    assert teams.ask_models(1, "right") == ["GPT-OSS 120B"]
+
+    assert Counter(models) == {"kimi-k3.1-pro": 1, "glm-5.3": 1, "gpt-oss:120b": 2}
+
+
+def test_a_wrong_passcode_reaches_no_model(teams, models):
+    for passcode in ("", "wrong", "r\u00e9"):
+        with pytest.raises(LiveError, match="passcode is not correct"):
+            teams.ask_models(1, passcode)
+    assert models == []
+
+
+@pytest.mark.parametrize("settings", [{"llm_api_key": "key"}, {"ask_passcode": "right"}])
+def test_the_models_are_off_without_the_key_or_the_passcode(teams, models, tmp_path, settings):
+    teams._settings = Settings(entry_id=None, data_dir=tmp_path, **settings)
+
+    assert not teams.may_ask("")
+    assert not teams.may_ask("right")
+
+
+def test_the_model_answers_have_a_daily_limit(teams, models, monkeypatch):
+    monkeypatch.setattr(live, "MAX_MODEL_ANSWERS_PER_DAY", 4)
+    teams.ask_models(1, "right")
+
+    with pytest.raises(LiveError, match="enough questions for today"):
+        teams.ask_models(2, "right")
+    assert len(models) == 3

@@ -1,0 +1,66 @@
+"""Saved plans keep the last version before the deadline, then show what they scored."""
+
+import duckdb
+import pandas as pd
+import pytest
+from fixtures.web.pages import gameweek_options, gameweek_plan
+
+from fpl.plans import actual_points, models_asked_today, save_choice, save_options, saved_gameweeks
+
+
+@pytest.fixture
+def con():
+    with duckdb.connect() as con:
+        events = pd.DataFrame({"season": "2026-27", "gw": [17, 18], "finished": [True, False]})
+        points = pd.DataFrame({"season": "2026-27", "gw": 17, "element": range(1, 16), "total_points": 2.0, "minutes": 90.0})
+        points.loc[points.element == 13, "total_points"] = 10.0
+        con.execute("create table events as select * from events")
+        con.execute("create table player_gw as select * from points")
+        yield con
+
+
+def test_no_plans_are_saved_at_first(con):
+    assert saved_gameweeks(con, 1, "2026-27") == []
+    assert models_asked_today(con, 1, "2026-27", 18) == set()
+
+
+def test_new_options_replace_the_old_ones_and_keep_the_model_choices(con):
+    options = gameweek_options()
+    save_options(con, 1, options)
+    save_choice(con, 1, options, "GLM 5.3", options.plans[2])
+    save_options(con, 1, options.model_copy(update={"model_choice": 1}))
+
+    [week] = saved_gameweeks(con, 1, "2026-27")
+
+    assert [(saved.chosen_by, saved.plan.title, saved.actual_points) for saved in week.plans] == [
+        ("Projection model", "1 transfer", None), ("GLM 5.3", "Triple Captain", None)]
+    assert models_asked_today(con, 1, "2026-27", 18) == {"GLM 5.3"}
+
+
+def test_a_finished_gameweek_shows_the_real_points_of_every_plan(con):
+    save_options(con, 1, gameweek_options(gw=17))
+    save_options(con, 1, gameweek_options(gw=18))
+    save_options(con, 2, gameweek_options(gw=17))
+
+    weeks = saved_gameweeks(con, 1, "2026-27")
+
+    assert [week.gw for week in weeks] == [18, 17]
+    assert {saved.plan.title: saved.actual_points for saved in weeks[1].plans} == {
+        "No transfer": 40, "Triple Captain": 50}
+
+
+def stats(**minutes):
+    frame = pd.DataFrame({"total_points": 2.0, "minutes": 90.0}, index=range(1, 16))
+    frame.loc[13] = [10.0, minutes.get("captain", 90.0)]
+    return frame
+
+
+@pytest.mark.parametrize("plan, frame, points", [
+    (gameweek_plan(), stats(), 40),
+    (gameweek_plan(chip="3xc"), stats(), 50),
+    (gameweek_plan(chip="bboost"), stats(), 48),
+    (gameweek_plan(), stats(captain=0.0), 32),
+    (gameweek_plan().model_copy(update={"hits": 1}), stats(), 36),
+])
+def test_points_follow_the_captain_the_chip_and_the_hits(plan, frame, points):
+    assert actual_points(plan, frame) == points

@@ -45,3 +45,12 @@ document.addEventListener("click", (event) => {
   store("sidebar", root.dataset.sidebar || "expanded");
   describeSidebarButton(button);
 });
+
+document.addEventListener("htmx:load", () => {
+  const view = load("lineup") || "pitch";
+  for (const option of document.querySelectorAll('input[value="' + view + '"]')) option.checked = true;
+});
+
+document.addEventListener("change", (event) => {
+  if (event.target.matches(".lineup-view input")) store("lineup", event.target.value);
+});

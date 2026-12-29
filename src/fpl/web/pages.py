@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Literal
 
@@ -107,7 +107,13 @@ class TeamPage:
     box: Box = "squad"
     team: TeamState | None = None
     answer: Answer | None = None
+    failed_models: list[str] = field(default_factory=list)
+    ask_error: str = ""
+    knows_passcode: bool = False
     error: str = ""
 
     def player(self, element_id: int) -> PlayerDetails:
         return next(player for player in self.answer.players if player.element_id == element_id)
+
+    def players(self, element_ids: list[int]) -> list[PlayerDetails]:
+        return [self.player(element_id) for element_id in element_ids]

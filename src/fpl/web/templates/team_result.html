@@ -3,6 +3,7 @@
   ("squad", "My team", "Squad, prices and injury news"),
   ("transfers", "Transfers and captain", "Who to buy, sell, start and captain"),
   ("chips", "Chips", "The best gameweek for each chip you have"),
+  ("plans", "Plans and results", "Compare plans, ask the models, see the real points"),
 ] -%}
 {% set chips = [
   ("3xc", "Triple Captain", "triple_captain"),
@@ -14,6 +15,62 @@
 {% macro money(tenths) %}£{{ "%.1f"|format(tenths / 10) }}m{% endmacro %}
 
 {% macro doubt(player) %}{% if player.status != "a" %}{{ badge("warning", player.news or "Not available") }}{% endif %}{% endmacro %}
+
+{% macro lineup(xi, bench, captain, vice_captain, group) %}
+<div class="lineup">
+  <fieldset class="lineup-view">
+    <legend class="visually-hidden">Show the line-up as</legend>
+    <label><input type="radio" name="view-{{ group }}" value="pitch" checked>Pitch</label>
+    <label><input type="radio" name="view-{{ group }}" value="list">List</label>
+  </fieldset>
+  <div class="pitch">
+    {% for position in ["GKP", "DEF", "MID", "FWD"] %}
+    <ul class="pitch-row">{% for player in xi if player.position == position %}{{ shirt(player, captain, vice_captain) }}{% endfor %}</ul>
+    {% endfor %}
+    <ul class="pitch-row pitch-bench" aria-label="Bench, in order">{% for player in bench %}{{ shirt(player, captain, vice_captain) }}{% endfor %}</ul>
+  </div>
+  <div class="lineup-list">
+    {% for position in ["GKP", "DEF", "MID", "FWD"] %}
+    <div class="line">
+      <span class="line-label">{{ position }}</span>
+      <ul>{% for player in xi if player.position == position %}<li>{{ name(player) }}{{ role(player, captain, vice_captain) }} {{ news(player) }}</li>{% endfor %}</ul>
+    </div>
+    {% endfor %}
+    <div class="line">
+      <span class="line-label">Bench</span>
+      <ul>{% for player in bench %}<li>{{ name(player) }} {{ news(player) }}</li>{% endfor %}</ul>
+    </div>
+  </div>
+</div>
+{% endmacro %}
+
+{% macro name(player) %}{{ player.name or player.player_name }}{% endmacro %}
+
+{% macro role(player, captain, vice_captain) %}{% if player.element_id == captain %} (C){% elif player.element_id == vice_captain %} (V){% endif %}{% endmacro %}
+
+{% macro news(player) %}{% if player.news %}{{ badge("warning", player.news) }}{% endif %}{% endmacro %}
+
+{% macro shirt(player, captain, vice_captain) %}
+<li class="shirt{% if player.news %} shirt-doubt{% endif %}"{% if player.news %} title="{{ player.news }}"{% endif %}>
+  <span class="shirt-icon">{% include "icons/team.svg" %}{% if player.element_id == captain %}<span class="armband" title="Captain">C</span>{% elif player.element_id == vice_captain %}<span class="armband" title="Vice-captain">V</span>{% endif %}</span>
+  <span class="shirt-name">{{ name(player) }}</span>
+  {% if player.expected_points is defined %}<span class="shirt-points">{{ "%.1f"|format(player.expected_points) }}</span>{% endif %}
+</li>
+{% endmacro %}
+
+{% macro plan_rows(chosen_by, plan, actual, group) %}
+<tr>
+  <th scope="row">
+    <span class="chosen-by">{{ chosen_by or "Not chosen" }}</span>
+    <strong>{{ plan.title }}</strong>
+    <span class="plan-note">Captain {{ plan.player(plan.captain).name }}, vice-captain {{ plan.player(plan.vice_captain).name }}.{% if plan.buys and plan.chip != "freehit" %} Sell {{ plan.sells|join(", ") }}. Buy {{ plan.buys|join(", ") }}.{% endif %}</span>
+    {% if plan.reason %}<span class="plan-reason">{{ plan.reason }}</span>{% endif %}
+  </th>
+  <td>{{ "%.1f"|format(plan.expected_points) }}</td>
+  <td>{{ "–" if actual is none else actual }}</td>
+</tr>
+<tr class="plan-lineup"><td colspan="3"><details><summary>Show the line-up</summary>{{ lineup(plan.xi, plan.bench, plan.captain, plan.vice_captain, group) }}</details></td></tr>
+{% endmacro %}
 
 <div class="team" id="team">
 {% if page.team %}
@@ -93,24 +150,49 @@
     <div class="stat"><p class="stat-label">Vice-captain</p><p class="stat-value">{{ page.player(plan.vice_captain).player_name }}</p></div>
     <div class="stat"><p class="stat-label">Expected points</p><p class="stat-value">{{ "%.0f"|format(plan.expected_points) }}</p></div>
   </div>
-  <div class="card lineup">
+  <div class="card start">
     <h3>Start these players in GW{{ plan.gw }}</h3>
-    {% for position in ["GKP", "DEF", "MID", "FWD"] %}
-    <div class="line">
-      <span class="line-label">{{ position }}</span>
-      <ul>
-        {% for id in plan.team_xi if page.player(id).position == position %}
-        <li>{{ page.player(id).player_name }}{% if id == plan.captain %} (C){% elif id == plan.vice_captain %} (V){% endif %} {{ doubt(page.player(id)) }}</li>
-        {% endfor %}
-      </ul>
-    </div>
-    {% endfor %}
-    <div class="line">
-      <span class="line-label">Bench</span>
-      <ul>{% for id in plan.ordered_bench %}<li>{{ page.player(id).player_name }} {{ doubt(page.player(id)) }}</li>{% endfor %}</ul>
-    </div>
+    {{ lineup(page.players(plan.team_xi), page.players(plan.ordered_bench), plan.captain, plan.vice_captain, "transfers") }}
   </div>
 </section>
+
+{% elif page.box == "plans" %}
+{% if page.failed_models %}<p class="notice" role="alert">No usable answer from {{ page.failed_models|join(" and ") }}. Try again later.</p>{% endif %}
+{% if page.ask_error %}<p class="notice" role="alert">{{ page.ask_error }}</p>{% endif %}
+{% if answer.models_to_ask %}
+{% set ask_link = "/team/models?" ~ {"id": page.team_id}|urlencode %}
+<form class="ask-models" action="{{ ask_link }}" method="post" hx-post="{{ ask_link }}" hx-target="#team" hx-swap="outerHTML" hx-indicator="#team" hx-disabled-elt="find button">
+  {% if not page.knows_passcode %}
+  <label class="visually-hidden" for="passcode">Passcode</label>
+  <span class="search"><input id="passcode" type="password" name="passcode" placeholder="Passcode" autocomplete="current-password" required></span>
+  {% endif %}
+  <button class="button button-primary" type="submit"><span class="spinner" aria-hidden="true"></span>Ask the models</button>
+  <p class="meta">{{ answer.models_to_ask|join(", ") }}. Each one chooses a plan and a captain, without seeing the choice of the projection model. Each team can ask once a day.</p>
+</form>
+{% endif %}
+{% for week in answer.gameweeks %}
+{% set own = answer.own_results.get(week.gw) %}
+<section class="section" aria-labelledby="gw-{{ week.gw }}">
+  <h3 id="gw-{{ week.gw }}">GW{{ week.gw }}{% if not week.finished %} <span class="meta">The real points come when the gameweek is finished.</span>{% endif %}</h3>
+  <div class="table-frame">
+    <table class="plans">
+      <thead><tr><th scope="col">Plan</th><th scope="col">Expected</th><th scope="col">Actual</th></tr></thead>
+      <tbody>
+        {% if own %}
+        <tr class="own"><th scope="row"><span class="chosen-by">You</span><strong>Your real team</strong><span class="plan-note">Captain {{ own.captain }}.{% if own.chip %} Chip: {{ {"3xc": "Triple Captain", "bboost": "Bench Boost", "freehit": "Free Hit", "wildcard": "Wildcard"}[own.chip] }}.{% endif %}</span></th><td>–</td><td>{{ own.points }}</td></tr>
+        {% endif %}
+        {% for saved in week.plans %}
+        {{ plan_rows(saved.chosen_by, saved.plan, saved.actual_points, "gw" ~ week.gw ~ "-" ~ loop.index) }}
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% else %}
+<p class="notice">No plans are saved for this team yet. The GW deadline has passed, so come back when its last match is finished.</p>
+{% endfor %}
+{% if answer.options %}<p class="meta">Chips: {{ answer.options.chip_advice }}</p>{% endif %}
+<p class="meta">The page saves these plans each time you open it before the deadline, and keeps the last version. Points for a plan do not include automatic substitutions. Your real team shows the official FPL points after transfer costs.</p>
 
 {% else %}
 {% set left = answer.available_chips|join(" ") %}

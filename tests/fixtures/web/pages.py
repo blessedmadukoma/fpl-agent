@@ -7,6 +7,9 @@ from fpl.agent.schemas import (
     SquadPlayerSchema,
 )
 from fpl.evals.export import EXPORT_DIR, RunExport
+from fpl.live import PlansAnswer
+from fpl.optimise.chip_decision import ChipOption
+from fpl.options import GameweekOptions, GameweekPlan, PlanPlayer
 from fpl.team_state import TeamState
 from fpl.web.pages import (
     AnswerPage, EvalsPage, FailedCheck, HistoryPage, HistoryRow, Ratio, RunGroup, RunRow, Shell, TeamPage,
@@ -134,6 +137,30 @@ def chips_answer(available: list[str]) -> ChipValuesResult:
     return ChipValuesResult(snapshot_id="live", as_of=SNAPSHOT_AT, season="2026-27", target_gw=18, model="full",
                             values=values, best_gws={"triple_captain": 18, "bench_boost": 19, "free_hit": 19},
                             available_chips=available, assumptions=[])
+
+
+def gameweek_plan(title="No transfer", chip=None, captain=13, buys=(), points=4.0) -> GameweekPlan:
+    players = [PlanPlayer(element_id=number, name=f"Player {number}", position=position, club="ARS",
+                          expected_points=points)
+               for number, position in enumerate(POSITIONS, start=1)]
+    starters = {1, 3, 4, 5, 8, 9, 10, 11, 13, 14, 15}
+    return GameweekPlan(title=title, chip=chip, sells=["Player 12"] if buys else [], buys=list(buys),
+                        xi=[player for player in players if player.element_id in starters],
+                        bench=[player for player in players if player.element_id not in starters],
+                        captain=captain, vice_captain=14, hits=0, horizon_gain=0.0)
+
+
+def gameweek_options(gw=18) -> GameweekOptions:
+    return GameweekOptions(
+        season="2026-27", gw=gw, model_choice=0, free_transfers=2, chip_advice="Save the valued chips this GW.",
+        plans=[gameweek_plan(), gameweek_plan("1 transfer", buys=["Player 16"], points=4.5),
+               gameweek_plan("Triple Captain", chip="3xc")],
+        chips=[ChipOption("3xc", "Triple Captain", True, expires_gw=19, gain_now=5.5, best_gw=18, best_gain=5.5)])
+
+
+def plans_answer(gameweeks=(), own_results=None, models=("GLM 5.3",)) -> PlansAnswer:
+    return PlansAnswer(target_gw=18, as_of=SNAPSHOT_AT, options=gameweek_options(), gameweeks=list(gameweeks),
+                       own_results=own_results or {}, models_to_ask=list(models))
 
 
 def team_page(box="squad", answer=None) -> TeamPage:

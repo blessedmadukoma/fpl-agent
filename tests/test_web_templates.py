@@ -4,9 +4,11 @@ import re
 
 import pytest
 from fixtures.web.pages import (
-    answer_page, chips_answer, evals_page, history_page, team_page, transfers_answer,
+    answer_page, chips_answer, evals_page, gameweek_plan, history_page, plans_answer, team_page, transfers_answer,
 )
 
+from fpl.live import OwnResult
+from fpl.plans import SavedGameweek, SavedPlan
 from fpl.web.templating import templates
 
 
@@ -106,3 +108,33 @@ def test_pages_need_no_inline_script_or_style(name, page):
 
     assert not re.search(r"<script(?![^>]*\bsrc=)", html)
     assert " style=" not in html
+
+
+def test_plans_show_who_chose_what_and_the_real_points():
+    saved = SavedGameweek(17, True, [
+        SavedPlan("Projection model", gameweek_plan(), 58),
+        SavedPlan("Kimi K3.1 Pro", gameweek_plan("Triple Captain", chip="3xc"), 61),
+        SavedPlan("", gameweek_plan("1 transfer", buys=["Player 16"]), 49),
+    ])
+    html = render("team_result.html", team_page("plans", plans_answer([saved], {17: OwnResult(60, "Player 13", "3xc")})))
+
+    assert [html.index(text) for text in ("Your real team", "Projection model", "Kimi K3.1 Pro", "Not chosen")] == sorted(
+        html.index(text) for text in ("Your real team", "Projection model", "Kimi K3.1 Pro", "Not chosen"))
+    assert "<td>58</td>" in html and "<td>60</td>" in html
+    assert 'type="password"' in html
+
+
+def test_a_known_visitor_sees_no_passcode_field():
+    page = team_page("plans", plans_answer())
+    page.knows_passcode = True
+
+    html = render("team_result.html", page)
+
+    assert "Ask the models" in html and 'type="password"' not in html
+
+
+def test_the_line_up_is_a_pitch_and_a_list():
+    html = render("team_result.html", team_page("transfers", transfers_answer(make_transfers=False)))
+
+    assert 'class="pitch"' in html and 'class="lineup-list"' in html
+    assert html.count('class="shirt-name"') == 15
