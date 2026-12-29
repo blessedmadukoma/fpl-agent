@@ -49,6 +49,11 @@ def calls(monkeypatch):
     monkeypatch.setattr(live, "current_team", current_team)
     monkeypatch.setattr(live, "get_my_team", lambda context, con: squad_answer())
     monkeypatch.setattr(live, "build_options", build_options)
+    def entry_picks(self, entry_id, gw):
+        return {"active_chip": "freehit", "entry_history": {"points": 64, "event_transfers": 0, "event_transfers_cost": 4},
+                "picks": [{"element": n, "position": n, "is_captain": n == 9} for n in range(1, 16)]}
+
+    monkeypatch.setattr(live.FplClient, "entry_picks", entry_picks)
     calls.state = state
     return calls
 
@@ -152,6 +157,7 @@ def test_the_plans_stay_after_the_deadline(teams, calls):
     assert view.gameweeks["season"][0].gw == 18
     assert view.models_to_ask == {"season": [], "week": []}
     assert calls["options"] == 1
+    assert view.own_results == {18: live.OwnResult(60, "Player 9", "freehit", 0, list(range(1, 12)))}
 
 
 def test_a_new_team_after_the_deadline_has_no_plans(teams, calls):

@@ -71,6 +71,10 @@ The page shows the official FPL news for every player in the squad and in the pl
 
 Text has one size for reading and one for headings, and only the line-up has grass. A yellow card marks a warning or a doubt, and a red card marks "out" or "failed". Sections have a line on top and no box around them. The browser shows each time in the time zone of the visitor, with its name.
 
+### What was done and what was recommended
+
+The last plans before a deadline stay saved. FPL publishes each real team after the deadline, so the page then compares it with every recommendation: the decision, the number of equal starters, the expected points and, after the gameweek, the real points.
+
 ### Who used the page
 
 `visits.sqlite` holds the public team number, the team name, the action and the time. It holds no IP address. Only `/teams` shows it, behind its own passcode, because friends can have the passcode for the models. The team page tells visitors that it remembers the team number.

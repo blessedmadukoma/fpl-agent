@@ -1,4 +1,4 @@
-{% from "macros.html" import action, badge, chip_name, goal_tabs, local_time, note -%}
+{% from "macros.html" import action, badge, chip_name, goal_tabs, local_time, missing, note -%}
 {% set view = page.view -%}
 
 {% macro money(tenths) %}£{{ "%.1f"|format(tenths / 10) }}m{% endmacro %}
@@ -83,26 +83,31 @@
 </form>
 {% endmacro %}
 
+{% macro own_action(own) -%}
+{% if own.chip %}Played {{ chip_name(own.chip) }}{% elif own.transfers %}Made {{ own.transfers }} transfer{{ "s" if own.transfers > 1 }}{% else %}Made no transfer{% endif %}, captain {{ own.captain }}
+{%- endmacro %}
+
 {% macro results(goal) %}
-{% set finished = view.gameweeks[goal]|selectattr("finished")|list %}
-{% if finished %}
-{% set names = finished|map(attribute="plans")|sum(start=[])|map(attribute="chosen_by")|select|unique|list %}
-<section class="wrap ruled">
-  <h2>What each choice scored</h2>
-  <div class="scroll">
-    <table class="real-points">
-      <thead><tr><th scope="col">Gameweek</th><th scope="col" class="number">Your team</th>{% for name in names %}<th scope="col" class="number">{{ name }}</th>{% endfor %}</tr></thead>
+{% for week in view.gameweeks[goal] if week.gw in view.own_results %}
+{% set own = view.own_results[week.gw] %}
+{% if loop.first %}<section class="wrap ruled">
+  <h2>What you did and what was recommended</h2>{% endif %}
+  <details{% if loop.first %} open{% endif %}>
+    <summary>GW{{ week.gw }}</summary>
+    <div class="scroll"><table class="real-points">
+      <thead><tr><th scope="col">Who</th><th scope="col">Decision</th><th scope="col" class="number">Same starters</th><th scope="col" class="number">Expected</th><th scope="col" class="number">Real points</th></tr></thead>
       <tbody>
-        {% for week in finished %}
-        <tr><th scope="row">GW{{ week.gw }}</th><td class="number"><strong>{{ view.own_results[week.gw].points }}</strong></td>
-          {%- for name in names %}<td class="number">{{ (week.plans|selectattr("chosen_by", "equalto", name)|map(attribute="actual_points")|list or ["–"])[0] }}</td>{% endfor %}</tr>
+        <tr><th scope="row">You</th><td>{{ own_action(own) }}</td><td></td><td></td><td class="number">{% if week.finished %}<strong>{{ own.points }}</strong>{% else %}{{ missing("after GW" ~ week.gw) }}{% endif %}</td></tr>
+        {% for saved in week.plans if saved.chosen_by %}
+        <tr><th scope="row">{{ saved.chosen_by }}</th><td>{{ action(saved.plan) }}</td><td class="number">{{ saved.plan.xi|map(attribute="element_id")|select("in", own.starters)|list|length }} of 11</td><td class="number">{{ points(saved.plan.expected_points) }}</td><td class="number">{% if week.finished %}<strong>{{ saved.actual_points }}</strong>{% else %}{{ missing("after GW" ~ week.gw) }}{% endif %}</td></tr>
         {% endfor %}
       </tbody>
-    </table>
-  </div>
-  {% call note() %}Your team shows the official FPL points after transfer costs. The other columns do not include automatic substitutions.{% endcall %}
-</section>
-{% endif %}
+    </table></div>
+  </details>
+{% if loop.last %}
+  {% call note() %}Your points are the official FPL points after transfer costs. The other points do not include automatic substitutions.{% endcall %}
+</section>{% endif %}
+{% endfor %}
 {% endmacro %}
 
 <div id="team">

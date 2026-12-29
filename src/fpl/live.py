@@ -62,9 +62,13 @@ RESULTS_SHOWN = 8
 
 @dataclass
 class OwnResult:
+    """What the manager really did. FPL publishes it after the deadline."""
+
     points: int
     captain: str
     chip: str | None
+    transfers: int
+    starters: list[int]
 
 
 @dataclass
@@ -292,7 +296,7 @@ class LiveTeams:
         can_ask = options is not None and self._settings.ask_passcode
         with connect_path(self._settings.db_path, read_only=True) as con:
             gameweeks = {goal: saved_gameweeks(con, entry_id, season, goal)[:RESULTS_SHOWN] for goal in get_args(Goal)}
-            finished = [week.gw for week in gameweeks["season"] if week.finished]
+            played = [week.gw for week in gameweeks["season"] if week.finished or data.deadline <= datetime.now(UTC)]
             shown = set(team.elements) | {player.element_id for plan in (options.plans if options else [])
                                           for player in plan.xi + plan.bench}
             players = query(con, """
@@ -308,7 +312,7 @@ class LiveTeams:
                 flags=[PlayerFlag(row.web_name, row.short_name, None if pd.isna(row.chance) else int(row.chance), row.news,
                                   None if pd.isna(row.news_added) else row.news_added.tz_convert("UTC").to_pydatetime())
                        for row in players[players.news != ""].itertuples()],
-                own_results={gw: self._own_result(con, data, entry_id, gw) for gw in finished},
+                own_results={gw: self._own_result(con, data, entry_id, gw) for gw in played},
                 models_to_ask={goal: [ADVISERS[model] for model in self._models_to_ask(con, entry_id, options, goal)]
                                if can_ask else [] for goal in get_args(Goal)})
 
@@ -326,12 +330,13 @@ class LiveTeams:
     def _own_result(self, con, data: LiveData, entry_id: int, gw: int) -> OwnResult:
         if (entry_id, gw) not in data.own_results:
             picks = self._client.entry_picks(entry_id, gw)
-            captain = next(pick["element"] for pick in picks["picks"] if pick["is_captain"])
+            week, team = picks["entry_history"], picks["picks"]
+            captain = next(pick["element"] for pick in team if pick["is_captain"])
             name = con.execute("select web_name from state where season = ? and gw = ? and element = ?",
                                [self._settings.current_season, data.gw, captain]).fetchone()[0]
-            week = picks["entry_history"]
             data.own_results[entry_id, gw] = OwnResult(
-                week["points"] - week["event_transfers_cost"], name, picks["active_chip"])
+                week["points"] - week["event_transfers_cost"], name, picks["active_chip"], week["event_transfers"],
+                [pick["element"] for pick in team if pick["position"] <= 11])
         return data.own_results[entry_id, gw]
 
     @contextmanager

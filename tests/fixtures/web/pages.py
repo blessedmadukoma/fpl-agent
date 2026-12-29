@@ -161,7 +161,7 @@ def finished_view() -> TeamView:
         SavedPlan("Projection model", gameweek_plan(), 58),
         SavedPlan("Kimi K3.1 Pro", gameweek_plan("Triple Captain", chip="3xc"), 61),
         SavedPlan("", gameweek_plan("1 transfer", buys=["Player 16"]), 49)])
-    return team_view([saved_week(), played], {17: OwnResult(60, "Player 13", "3xc")})
+    return team_view([saved_week(), played], {17: OwnResult(60, "Player 13", "3xc", 0, [1, 3, 4, 5, 8, 9, 10, 11, 13, 14, 2])})
 
 
 def team_page(view=None, **fields) -> TeamPage:

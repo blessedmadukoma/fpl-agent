@@ -8,6 +8,7 @@ from fixtures.web.pages import (
     answer_page, evals_page, finished_view, gameweek_plan, history_page, live_page, move, saved_week, team_page, team_view,
 )
 
+from fpl.live import OwnResult
 from fpl.news import PlayerNews
 from fpl.plans import SavedPlan
 from fpl.web.templating import templates
@@ -151,12 +152,24 @@ def test_pages_need_no_inline_script_or_style(name, page):
     assert " style=" not in html
 
 
-def test_finished_gameweeks_show_the_real_points():
-    html = render("team_view.html", team_page(finished_view()))
+def table_rows(html):
+    table = html[html.index('class="real-points"'):html.index("</table>", html.index('class="real-points"'))]
+    return [[re.sub(r"<[^>]+>", "", cell).strip() for cell in re.findall(r"<t[hd][^>]*>(.*?)</t[hd]>", row)]
+            for row in table.split("<tr>")[2:]]
 
-    table = html[html.index('class="real-points"'):]
-    row = table[table.index("GW17"):table.index("</tr>", table.index("GW17"))]
-    assert re.findall(r">(\d+)<", row) == ["60", "58", "61"]
+
+def test_a_finished_gameweek_compares_what_was_done_with_what_was_recommended():
+    assert table_rows(render("team_view.html", team_page(finished_view()))) == [
+        ["You", "Played Triple Captain, captain Player 13", "", "", "60"],
+        ["Projection model", "Make no transfer, captain Player 13", "10 of 11", "48.0", "58"],
+        ["Kimi K3.1 Pro", "Play your Triple Captain, captain Player 13", "10 of 11", "52.0", "61"]]
+
+
+def test_the_comparison_waits_for_the_real_points():
+    own = OwnResult(12, "Player 14", None, 2, list(range(1, 12)))
+    html = render("team_view.html", team_page(team_view(own_results={18: own}, deadline=datetime.now(UTC) - timedelta(minutes=1))))
+
+    assert table_rows(html)[0] == ["You", "Made 2 transfers, captain Player 14", "", "", "after GW18"]
 
 
 def test_a_known_visitor_sees_no_passcode_field():
