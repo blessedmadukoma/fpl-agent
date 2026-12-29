@@ -84,8 +84,6 @@ class PlayerFlag:
 
 @dataclass
 class TeamView:
-    """Everything that the team page shows."""
-
     entry_id: int
     team_name: str
     based_on_gw: int
@@ -163,7 +161,6 @@ class LiveTeams:
             self.choices = live_choices(con, self._settings.current_season)
 
     def renew(self) -> None:
-        """Load the FPL data and prepare the views again, the most recent visitors first."""
         with self._turn():
             data = self._refresh()
         entry_ids = sorted(self._seen, key=self._seen.get, reverse=True)
@@ -209,14 +206,12 @@ class LiveTeams:
                 self.news, self.news_check = load_news(con, season, data.gw), last_check(con, season, data.gw)
 
     def ready_view(self, entry_id: int) -> TeamView | None:
-        """The prepared view, without a wait."""
         view = self._views.get(entry_id)
         if view is not None:
             self._seen[entry_id] = datetime.now(UTC)
         return view
 
     def view(self, entry_id: int) -> TeamView:
-        """The view of a team, calculated now if this is its first visit."""
         if (view := self.ready_view(entry_id)) is not None:
             return view
         with self._turn():

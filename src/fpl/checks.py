@@ -1,5 +1,3 @@
-"""Checks that compare our code with the official numbers."""
-
 from __future__ import annotations
 
 import json

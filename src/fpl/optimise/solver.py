@@ -139,7 +139,6 @@ def optimise(ep: pd.DataFrame, players: pd.DataFrame, team: TeamState, settings:
 
 
 def _candidate_pool(ep: pd.DataFrame, info: pd.DataFrame, team: TeamState, settings: SolverSettings) -> list[int]:
-    """Your players plus the best N per position by total expected points."""
     total = ep.sum(axis=1).rename("total").to_frame().join(info.position).sort_values("total", ascending=False)
     return sorted(set(total.groupby("position").head(settings.candidates_per_position).index) | set(team.elements))
 

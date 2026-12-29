@@ -68,7 +68,6 @@ def chip_projection_gws(team: TeamState, first_gw: int) -> list[int]:
 
 
 def assess_chips(ep: pd.DataFrame, players: pd.DataFrame, team: TeamState) -> ChipDecision:
-    """Value the supplied squad; transfer chips need additional plan review."""
     first_gw = int(ep.columns[0])
     required = chip_projection_gws(team, first_gw)
     if not set(required) <= set(ep.columns):

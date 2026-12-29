@@ -21,7 +21,6 @@ MAX_MODEL_CALLS = 4
 
 
 def rejection_message(error: ValidationError) -> str:
-    """Tell the model which arguments a tool rejected, so that it can call the tool again."""
     problems = [{"argument": ".".join(map(str, detail["loc"])) or "arguments", "problem": detail["msg"]}
                 for detail in error.errors()]
     return json.dumps({"error": "invalid arguments", "problems": problems,
@@ -66,7 +65,6 @@ def agent_loop(settings: Settings, user_prompt: str, snapshot_dir: Path, tool_ca
             safe_update(root_span, metadata=metadata)
 
             def call_tool(call, log: dict) -> str:
-                """Run one tool and return its result, or the reasons why its arguments were rejected."""
                 name = call.function.name
                 if name not in {tool["function"]["name"] for tool in tools}:
                     raise ValueError(f"Tool '{name}' is not allowed")

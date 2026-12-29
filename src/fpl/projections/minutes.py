@@ -56,7 +56,6 @@ def news_kind(news: str, deadline: pd.Timestamp) -> str:
 
 
 def features(ctx: GwContext) -> pd.DataFrame:
-    """One row per player in ctx.state, built only from data before ctx.gw."""
     history = ctx.history.sort_values("gw")
     history = history.assign(started=(history.starts > 0).astype(float))
     per_player, recent = history.groupby("element"), history.groupby("element").tail(4).groupby("element")

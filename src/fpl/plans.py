@@ -38,8 +38,6 @@ class SavedGameweek:
 
 @dataclass
 class PlanGroup:
-    """One plan and everyone who chose it."""
-
     plan: GameweekPlan
     choices: list[SavedPlan]
     actual_points: int | None
@@ -139,7 +137,6 @@ def group_plans(plans: Iterable[SavedPlan]) -> list[PlanGroup]:
 
 
 def live_choices(con: duckdb.DuckDBPyConnection, season: str) -> list[LiveChoice]:
-    """Every choice for every team, newest gameweek first."""
     if not table_exists(con, "saved_plans"):
         return []
     teams = query(con, "select distinct entry_id from saved_plans where season = ? order by entry_id", [season])

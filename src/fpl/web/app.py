@@ -124,7 +124,6 @@ def wants_fragment(request: Request) -> bool:
 
 @app.api_route("/", methods=READ_METHODS)
 def home(request: Request):
-    """The start page, also for a visitor whose team is known."""
     return team_response(request, TeamPage(), "team.html")
 
 
@@ -313,7 +312,6 @@ def ratio(results: list[bool]) -> tuple[int, int] | None:
 
 
 def run_row(run_id: str, exports: list[RunExport]) -> dict:
-    """One row of the runs table, counting every case in the given runs."""
     run = exports[0].run
     cases = [(case, export.run.price) for export in exports for case in export.cases]
     answers = [[case.checks[name].score for name in ANSWER_CHECKS if name in case.checks and case.checks[name].score is not None]

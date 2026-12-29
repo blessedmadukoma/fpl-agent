@@ -22,7 +22,6 @@ TOOL_REGISTRY = {
 
 @contextmanager
 def open_snapshot(snapshot_dir: Path):
-    """Yield loaded frozen resources and close the read-only connection on exit."""
     snapshot_dir = Path(snapshot_dir)
     validate_snapshot(snapshot_dir)
     _, team = read_team_json(snapshot_dir / "team.json")
@@ -31,7 +30,6 @@ def open_snapshot(snapshot_dir: Path):
 
 
 def run_tool(snapshot_dir: Path, tool_name: str, arguments: dict | None = None):
-    """Validate arguments and invoke only a registered tool on the chosen snapshot."""
     if tool_name not in TOOL_REGISTRY:
         raise ValueError(f"Unknown or unimplemented tool: {tool_name}")
     schema, function = TOOL_REGISTRY[tool_name]
@@ -41,7 +39,6 @@ def run_tool(snapshot_dir: Path, tool_name: str, arguments: dict | None = None):
 
 
 def tool_definitions() -> list[dict]:
-    """The names, descriptions and argument schemas that the model sees."""
     return [{"type": "function", "function": {
         "name": name, "description": function.__doc__.strip(), "parameters": schema.model_json_schema()}}
         for name, (schema, function) in TOOL_REGISTRY.items()]

@@ -22,7 +22,6 @@ def mean_rank_correlation(frame: pd.DataFrame, predicted: str, actual: str, by: 
 
 
 def top_k(frame: pd.DataFrame, predicted: str, actual: str, k: int = 15, by: str = "gw") -> tuple[float, float]:
-    """Mean projected and mean realised points of the k highest projections per GW."""
     top = frame[frame.groupby(by)[predicted].rank(ascending=False, method="first") <= k]
     return float(top[predicted].mean()), float(top[actual].mean())
 

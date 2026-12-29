@@ -28,7 +28,6 @@ CLUB_CODES = {
 
 
 def _read(path, source: str) -> pd.DataFrame:
-    """Keep only the columns we use (the files have over 100)."""
     df = pd.read_csv(path, encoding="utf-8-sig")
     if "Div" in df.columns:
         df = df[df.Div == "E0"]
@@ -36,7 +35,6 @@ def _read(path, source: str) -> pd.DataFrame:
 
 
 def load_odds(settings: Settings, con, season: str) -> dict:
-    """Write the `odds` table for one season: one row per fixture with odds-implied λ."""
     code, folder = season[2:4] + season[5:7], settings.cache_dir / "football-data"
     current = season == Settings.current_season
     frames = [_read(download(SEASON_URL.format(code=code), folder / f"E0_{code}.csv", refresh=current), "result")]

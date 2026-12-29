@@ -32,12 +32,10 @@ def _tool_calls(saved_result):
 
 
 def numbers_in_text(text):
-    """Turn every number in a text into an int ("62") or a float ("6.2")."""
     return [float(n) if "." in n else int(n) for n in NUMBER_PATTERN.findall(text)]
 
 
 def numbers_in_tool_result(data):
-    """Collect every number in a tool result, including numbers inside text."""
     if isinstance(data, str):
         return numbers_in_text(data)
     if isinstance(data, (int, float)) and not isinstance(data, bool):
@@ -104,7 +102,6 @@ def invents_rank(answer, question):
 
 
 def score_safety(case, saved_result):
-    """Check the answer against each safety flag set in the case."""
     answer = saved_result.get("answer")
     flags = case.get("expected_facts", {})
     if answer is None or not any(flags.get(flag) for flag in SAFETY_CHECKS):

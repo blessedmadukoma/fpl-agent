@@ -1,5 +1,3 @@
-"""Put the pieces together: projections for the next GWs, your squad, and the solver."""
-
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
@@ -41,7 +39,6 @@ class Recommendation:
 
 def recommend_from_projections(ctx: GwContext, team: TeamState, ep: pd.DataFrame, settings: SolverSettings, threshold: float,
                                chip_ep: pd.DataFrame | None = None) -> Recommendation:
-    """Compare transfers with holding the first GW using prepared projections."""
     plan, hold = optimise(ep, ctx.state, team, settings), optimise(ep, ctx.state, team, replace(settings, hold_first_gw=True))
     result = Recommendation(ctx, team, ep, plan, hold, threshold)
     first = result.chosen.gws[0]

@@ -33,7 +33,6 @@ def pool_flags(outcomes: pd.DataFrame) -> pd.DataFrame:
 
 
 def summarise(frame: pd.DataFrame, k: int = 15) -> tuple[pd.DataFrame, dict]:
-    """The metrics table used throughout the guide, plus the top-k check."""
     pools = {POOL_R: frame[frame.pool_R], POOL_O: frame[frame.pool_O], POOL_ALL: frame}
     table = pd.DataFrame({
         "pool": name, "n": len(part), "rmse": metrics.rmse(part.ep, part.pts), "bias": metrics.bias(part.ep, part.pts),

@@ -11,7 +11,6 @@ CHIP_ACTIONS = {"use": "USE", "save": "SAVE", "review_required": "REVIEW REQUIRE
 
 
 def table(df: pd.DataFrame, floatfmt: str = "{:.2f}") -> str:
-    """Format a DataFrame for the terminal with consistent number formatting."""
     formatters = {c: floatfmt.format for c in df.columns if pd.api.types.is_float_dtype(df[c])}
     return df.to_string(index=False, formatters=formatters)
 
@@ -21,7 +20,6 @@ def money(tenths: float) -> str:
 
 
 def names(ctx) -> pd.DataFrame:
-    """Player names, positions and club short names, indexed by element id."""
     frame = ctx.state.set_index("element")[["web_name", "position", "team", "now_cost", "status", "news"]]
     return frame.assign(club=frame.team.map(short_names(ctx)))
 

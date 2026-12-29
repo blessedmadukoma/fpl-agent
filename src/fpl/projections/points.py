@@ -38,7 +38,6 @@ class PointsModel:
     rules: Rules
 
     def project(self, ctx: GwContext, gws: list[int]) -> pd.DataFrame:
-        """One row per player per fixture in `gws`, with every component and `ep`."""
         players = ctx.state.set_index("element")[["code", "team", "position"]]
         rates = shrunk_rates(ctx.history, players, self.previous)
         rows = players.join(self.minutes.predict(minutes_model.features(ctx))).join(rates).reset_index().merge(
@@ -55,7 +54,6 @@ class PointsModel:
 
 
 def gw_totals(rows: pd.DataFrame, ctx: GwContext, gws: list[int]) -> pd.DataFrame:
-    """Players × GWs of expected points, from one row per player per fixture."""
     table = rows.pivot_table(index="element", columns="gw", values="ep", aggfunc="sum")
     return table.reindex(index=ctx.state.element, columns=gws).fillna(0.0)
 
@@ -68,7 +66,6 @@ def build(con, season: str, first_gw: int, previous_season: str | None) -> Point
 
 
 def season_totals(con, season: str) -> pd.DataFrame:
-    """Minutes and rate stats per player code for a whole season."""
     sql = f"""
         select s.code, sum(p.minutes) as minutes, {", ".join(f"sum(p.{c}) as {c}" for c in RATE_STATS)}
         from player_gw p join (select distinct element, code from state where season = ?) s using (element)

@@ -1,5 +1,3 @@
-"""Run cases, score them and save the records."""
-
 import json
 from collections.abc import Iterable
 from pathlib import Path
@@ -16,7 +14,6 @@ SCORERS = {
 
 
 def run_case(settings: Settings, case: dict, snapshot_root: Path = SNAPSHOT_ROOT, run_id: str | None = None) -> dict:
-    """Record one agent answer or failure, including its tool calls."""
     trace_context = {"trace_id": None}
     record = {"case_id": case["id"], "run_id": run_id, "trace_id": None, "snapshot_id": case["snapshot_id"],
               "input": case["input"], "answer": None, "status": "completed", "tool_calls": []}
@@ -31,12 +28,10 @@ def run_case(settings: Settings, case: dict, snapshot_root: Path = SNAPSHOT_ROOT
 
 def run_cases(settings: Settings, cases: list[dict], output_path: Path, snapshot_root: Path = SNAPSHOT_ROOT,
               run_id: str | None = None) -> None:
-    """Run each case and save it before starting the next case."""
     save_results((run_case(settings, case, snapshot_root=snapshot_root, run_id=run_id) for case in cases), output_path)
 
 
 def score_results(cases: list[dict], saved_results: list[dict]) -> list[dict]:
-    """Score a complete saved run using matching case and snapshot IDs."""
     expected = sorted((case["id"], case["snapshot_id"]) for case in cases)
     saved = sorted((result["case_id"], result["snapshot_id"]) for result in saved_results)
     if expected != saved or len(set(expected)) != len(expected):
@@ -47,7 +42,6 @@ def score_results(cases: list[dict], saved_results: list[dict]) -> list[dict]:
 
 
 def save_results(scored_records: Iterable[dict], output_path: Path) -> None:
-    """Write JSONL records to a new file without overwriting old results."""
     output_path.parent.mkdir(parents=True, exist_ok=True)
     with output_path.open(mode="x", encoding="utf-8") as output:
         for record in scored_records:

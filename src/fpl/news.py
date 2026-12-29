@@ -80,7 +80,6 @@ NEWS = TypeAdapter(list[PlayerNews])
 
 
 def clubs_to_check(con, season: str, gw: int) -> pd.DataFrame:
-    """The clubs without a search in the last 12 hours."""
     clubs = query(con, "select team_id, name from teams where season = ?", [season])
     if not table_exists(con, "press_checks"):
         return clubs
@@ -105,7 +104,6 @@ def save_club(con, season: str, gw: int, team_id: int, articles: dict[str, tuple
 
 
 def load_news(con, season: str, gw: int) -> dict[int, list[PlayerNews]]:
-    """The claims for each player, newest first."""
     news = {}
     if table_exists(con, "press_articles"):
         rows = query(con, "select news from press_articles where season = ? and gw = ? order by published_at desc", [season, gw])
@@ -115,7 +113,6 @@ def load_news(con, season: str, gw: int) -> dict[int, list[PlayerNews]]:
 
 
 def last_check(con, season: str, gw: int) -> tuple[int, datetime] | None:
-    """How many clubs were searched for this gameweek, and when the last search was."""
     if not table_exists(con, "press_checks"):
         return None
     count, last = con.execute("select count(*), epoch(max(checked_at)) from press_checks where season = ? and gw = ?",
@@ -124,7 +121,6 @@ def last_check(con, season: str, gw: int) -> tuple[int, datetime] | None:
 
 
 def find_articles(settings: Settings, club: str, deadline: datetime) -> list[Article]:
-    """Articles about the club from the last 60 hours before the deadline."""
     response = httpx.post(SEARCH_URL, headers={"Authorization": f"Bearer {settings.tavily_api_key}"}, timeout=30, json={
         "query": f"{club} manager press conference team news injuries", "topic": "news", "include_raw_content": "text",
         "max_results": ARTICLES_PER_CLUB, "include_domains": TRUSTED_SITES, "start_date": f"{deadline - WINDOW:%Y-%m-%d}", "filter_by_published_date": True})

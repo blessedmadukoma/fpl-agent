@@ -22,7 +22,6 @@ LIVE_STATS = [
 
 
 def update_current(client: FplClient, con) -> dict:
-    """Fetch bootstrap, fixtures and every finished GW; write them for CURRENT_SEASON."""
     boot, season = client.bootstrap(), Settings.current_season
     events, players = events_frame(boot, season), players_frame(boot, season)
     finished = events.gw[events.finished].tolist()
@@ -61,7 +60,6 @@ def fixtures_frame(fixtures: list[dict], season: str) -> pd.DataFrame:
 
 
 def players_frame(boot: dict, season: str) -> pd.DataFrame:
-    """Current snapshot of every player (prices, status, flags)."""
     return pd.DataFrame({
         "season": season, "element": p["id"], "code": p["code"], "web_name": p["web_name"], "team": p["team"],
         "position": POSITIONS[p["element_type"]], "now_cost": p["now_cost"], "cost_change_start": p["cost_change_start"],
@@ -75,14 +73,12 @@ def players_frame(boot: dict, season: str) -> pd.DataFrame:
 
 
 def state_frame(boot: dict, season: str, gw: int, snapshot_time) -> pd.DataFrame:
-    """Pre-deadline state for one GW: the inputs a projection may use for that GW. Crucial as this is what a model may use for a GW"""
     state = players_frame(boot, season)
     state.insert(1, "gw", gw)
     return state.assign(snapshot_time=pd.Timestamp(snapshot_time))
 
 
 def player_gw_frame(live: dict, gw: int, players: pd.DataFrame, season: str) -> pd.DataFrame:
-    """One row per player per finished GW, with GW-total stats."""
     rows = pd.DataFrame({
         "season": season, "gw": gw, "element": element["id"], "n_fixtures": len(element["explain"]),
         **{key: float(element["stats"][key]) for key in LIVE_STATS}} for element in live["elements"] if element["explain"])

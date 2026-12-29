@@ -179,7 +179,6 @@ def export_run(evals_dir: Path, run_id: str, reviews: dict[tuple[str, str], Revi
 
 
 def export_runs(evals_dir: Path, out_dir: Path, team_name: str, league_name: str, entry_id: int) -> int:
-    """Write every run that has a manifest; return the number of runs written."""
     reviews = load_reviews(evals_dir)
     run_ids = sorted(
         path.name.removesuffix("-manifest.jsonl")

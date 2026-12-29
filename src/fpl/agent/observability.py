@@ -31,7 +31,6 @@ def _must_work(failure: str):
 
 
 def smoke_test() -> None:
-    """Explicitly check configuration, authentication and smoke-trace export."""
     settings = load_settings()
     if not settings.langfuse_tracing_enabled:
         raise RuntimeError("Tracing is disabled; enable it before the smoke test.")
@@ -68,7 +67,6 @@ def _longest_first(values) -> tuple[str, ...]:
 
 
 def _filter(value, private_values):
-    """Copy the value without private keys and known private values."""
     if isinstance(value, dict):
         cleaned = {}
         for key, nested in value.items():
@@ -102,7 +100,6 @@ def _filter_json(text: str, private_values, placeholder: str) -> str:
 
 
 def sanitise_trace_data(value, private_values=()):
-    """Filter a tracing copy without changing the application data."""
     return _filter(value, _longest_first(private_values))
 
 
@@ -118,7 +115,6 @@ def _sha256(text: str) -> str:
 
 def build_run_metadata(manifest, system_prompt, team_tools, session_id, model, provider, run_kind="manual",
                        case_id=None, run_id=None, prompt_name=None, prompt_version=None) -> dict[str, str]:
-    """Build reproducibility metadata for a single question/run."""
     git = git_metadata()
     known = {
         "snapshot_id": manifest.get("snapshot_id"), "db_hash": manifest.get("files", {}).get("database", {}).get("sha256"),
@@ -173,7 +169,6 @@ def get_tracing_client(settings: Settings):
 
 @contextmanager
 def _safe_context(create_manager, operation: str):
-    """Guard SDK entry/exit without suppressing failures in the caller's work."""
     manager = value = None
     try:
         candidate = create_manager()
@@ -196,14 +191,12 @@ def _safe_context(create_manager, operation: str):
 
 
 def safe_observation(client, **parameters):
-    """Return a guarded SDK context, yielding None when tracing is unavailable."""
     if client is None:
         return nullcontext()
     return _safe_context(lambda: client.start_as_current_observation(**parameters), "observation")
 
 
 def safe_attributes(client, **attributes):
-    """Guard the SDK propagation context, including its entry and exit."""
     if client is None:
         return nullcontext()
     return _safe_context(lambda: propagate_attributes(**attributes), "attributes")
@@ -220,7 +213,6 @@ def safe_update(span, build_fields=dict, **fields) -> None:
 
 
 def safe_run_metadata(snapshot_dir: Path, **fields) -> dict[str, str]:
-    """Metadata preparation is optional and must not stop the agent."""
     try:
         return build_run_metadata(read_trace_manifest(snapshot_dir), **fields)
     except Exception:
@@ -229,7 +221,6 @@ def safe_run_metadata(snapshot_dir: Path, **fields) -> dict[str, str]:
 
 
 def read_trace_manifest(snapshot_dir: Path) -> dict:
-    """Read optional tracing metadata; tool execution still validates the snapshot."""
     try:
         return read_manifest(snapshot_dir)
     except (OSError, ValueError, AttributeError):
@@ -238,7 +229,6 @@ def read_trace_manifest(snapshot_dir: Path) -> dict:
 
 
 def safe_flush(client) -> None:
-    """Flush buffered events, warning on failure without stopping the answer."""
     if client is None:
         return
     try:

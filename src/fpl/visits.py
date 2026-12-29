@@ -29,7 +29,6 @@ class Visits:
                   (datetime.now(UTC).isoformat(timespec="seconds"), entry_id, team_name, action))
 
     def teams(self) -> list[TeamVisits]:
-        """One row for each team, the most recent visitor first."""
         rows = self._run("""
             select entry_id, team_name, sum(action = 'open'), sum(action = 'ask'), max(at)
             from visits group by entry_id order by max(at) desc""")

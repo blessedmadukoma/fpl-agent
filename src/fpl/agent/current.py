@@ -11,7 +11,6 @@ from fpl.team_state import current_team
 
 
 def prepare_current_snapshot(settings: Settings, name: str = "ask-current") -> dict:
-    """Refresh current inputs, fill missing history, then freeze the closed DB."""
     if not settings.entry_id:
         raise ValueError("Set FPL_ENTRY_ID before preparing a team snapshot.")
 

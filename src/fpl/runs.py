@@ -36,7 +36,6 @@ def save_run(con, result, model: str) -> str:
 
 
 def settle(con) -> int:
-    """Fill in realised points for every run whose GW has finished. Returns runs updated."""
     if not table_exists(con, "runs"):
         return 0
     open_runs = query(con, """

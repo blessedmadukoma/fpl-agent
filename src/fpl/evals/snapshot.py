@@ -111,7 +111,6 @@ def copy_raw_responses(raw_paths: Iterable[Path], source_root: Path, destination
 
 
 def inspect_database(database_path: Path, *, season: str, gw: int, deadline, team: TeamState) -> dict:
-    """Check that the database holds this gameweek and this squad, then count its rows."""
     with connect_path(database_path, read_only=True) as con:
         columns = dict(con.execute("""
             select table_name, list(column_name)

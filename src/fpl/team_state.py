@@ -48,16 +48,12 @@ class TeamState:
 
 
 def current_team(con, client: FplClient, entry_id: int) -> tuple[GwContext, TeamState]:
-    """The context for the next GW and the squad I carry into it."""
     ctx = load_context(con, Settings.current_season, next_gw(con))
     return ctx, reconstruct(client, entry_id, ctx.state, ctx.gw, client.bootstrap())
 
 
 def reconstruct(client: FplClient, entry_id: int, players: pd.DataFrame, next_gw: int, boot: dict) -> TeamState:
-    """Return the squad I will carry into `next_gw`.
-
-    `players` must have element, now_cost and cost_change_start (the current snapshot).
-    """
+    """The squad I will carry into `next_gw`, priced with the current snapshot in `players`."""
     entry, history = client.entry(entry_id), client.entry_history(entry_id)
     if not history["current"]:
         raise NoSquadYet(entry_id)

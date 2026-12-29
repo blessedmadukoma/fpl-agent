@@ -41,7 +41,6 @@ COMMANDS: dict[str, tuple] = {}
 
 
 def command(name: str, help_text: str, *arguments):
-    """Register a function as a sub-command. `arguments` are arg(...) values"""
     def register(func):
         COMMANDS[name] = (func, help_text, arguments)
         return func

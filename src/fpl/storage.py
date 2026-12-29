@@ -27,11 +27,7 @@ def table_exists(con: duckdb.DuckDBPyConnection, table: str) -> bool:
 
 
 def replace_rows(con: duckdb.DuckDBPyConnection, table: str, df: pd.DataFrame, **keys) -> None:
-    """Delete the rows of `table` that match `keys`, then insert `df`. The only way data enters the db.
-
-    Example: replace_rows(con, "player_gw", df, season="2026-27")
-    Creates the table from `df` if it does not exist yet.
-    """
+    """Delete the rows of `table` that match `keys`, then insert `df`. The only way data enters the db."""
     con.register("_incoming", df)
     try:
         if not table_exists(con, table):

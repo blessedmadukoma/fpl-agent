@@ -22,7 +22,6 @@ class FplUnavailable(RuntimeError):
 
 class FplClient:
     def __init__(self, settings: Settings, save_raw: bool = True) -> None:
-        """FplClient is the only code to make HTTP requests to the FPL API"""
         self._settings, self._save_raw = settings, save_raw
         self._saved_raw_paths: list[Path] = []
         self._http = httpx.Client(base_url=settings.fpl_base_url, headers={"User-Agent": settings.user_agent}, timeout=30.0,

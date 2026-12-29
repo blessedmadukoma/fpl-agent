@@ -46,7 +46,6 @@ def ask(settings: Settings, model: str, options: GameweekOptions, goal: Goal) ->
 
 
 def ask_json(settings: Settings, model: str, question: str) -> str:
-    """Send one question and return the JSON object in the answer."""
     try:
         response = httpx.post(
             f"{settings.llm_base_url.rstrip('/')}/chat/completions",

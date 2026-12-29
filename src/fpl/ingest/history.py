@@ -71,13 +71,11 @@ class FplCache:
             self._git("clone", "--filter=blob:none", "--no-checkout", FPLCACHE_REPO, str(self.repo), cwd=self.repo.parent)
 
     def index(self) -> pd.DataFrame:
-        """Every snapshot path with its UTC timestamp (taken from the path)."""
         names = pd.Series(self._git("ls-tree", "-r", "--name-only", "HEAD", "cache").split())
         times = pd.to_datetime(names, format="cache/%Y/%m/%d/%H%M.json.xz", utc=True, errors="coerce")
         return pd.DataFrame({"path": names, "time": times}).dropna().sort_values("time", ignore_index=True)
 
     def read(self, paths: list[str]) -> dict[str, dict]:
-        """Download (if needed) and parse snapshots."""
         if missing := [path for path in paths if not (self.repo / path).exists()]:
             self._git("checkout", "HEAD", "--", *missing)
         return {path: json.loads(lzma.open(self.repo / path).read()) for path in paths}

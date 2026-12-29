@@ -8,7 +8,6 @@ import httpx
 
 
 def download(url: str, target: Path, refresh: bool = False) -> Path:
-    """Fetch `url` to `target`. Re-download only if `refresh` or the file is missing."""
     if refresh or not target.exists():
         target.parent.mkdir(parents=True, exist_ok=True)
         response = httpx.get(url, timeout=60, follow_redirects=True)

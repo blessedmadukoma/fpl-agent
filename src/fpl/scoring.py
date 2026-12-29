@@ -28,13 +28,11 @@ class Rules:
         return cls(coefficients=dict(game_config["scoring"]))
 
     def points(self, stat: str, position: str) -> int:
-        """Points per unit of `stat` for `position` (some coefficients depend on position)"""
         value = self.coefficients[stat]
         return value[position] if isinstance(value, Mapping) else value
 
 
 def score(stats: Mapping[str, float], position: str, rules: Rules) -> int:
-    """Realised FPL points for one player in one fixture"""
     minutes = stats.get("minutes", 0)
     counts = {stat: int(stats.get(stat, 0)) for stat in PER_UNIT_STATS} | {
         "long_play": int(minutes >= LONG_PLAY_MINUTES), "short_play": int(0 < minutes < LONG_PLAY_MINUTES),

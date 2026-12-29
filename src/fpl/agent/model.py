@@ -14,14 +14,12 @@ REQUEST_TIMEOUT_SECONDS = 120
 
 
 def message_client(message: str) -> list[ChatCompletionMessageParam]:
-    """The first messages of a conversation."""
     return [{"role": "system", "content": SYSTEM_PROMPT_PATH.read_text(encoding="utf-8").strip()},
             {"role": "user", "content": message}]
 
 
 def responses_request(client: OpenAI, model: str, messages: list[ChatCompletionMessageParam],
                       tools: list[ChatCompletionToolUnionParam] | Omit):
-    """Send chat messages through the Responses API and return the reply as a chat message."""
     items = []
     for message in messages:
         if message["role"] == "tool":
