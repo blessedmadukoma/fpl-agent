@@ -1,21 +1,20 @@
 {% extends "base.html" %}
-{% from "macros.html" import choice_table, note %}
+{% from "macros.html" import choice_table, history_tabs, note %}
 
 {% block title %}History{% endblock %}
 
 {% block main %}
-<header class="page-head">
+<header class="wrap page-head">
   <h1>History</h1>
-  <p class="lead">Every plan that a model chose for a real gameweek, newest first.</p>
+  <p>Every plan that a model chose for a real gameweek, newest first.</p>
+  {{ history_tabs(false) }}
 </header>
-<nav class="tabs" aria-label="History">
-  <a href="/history" aria-current="page">Real gameweeks</a>
-  <a href="/history/tests">Test questions</a>
-</nav>
+<section class="wrap">
 {% if page.choices %}
-<div class="card card-table">{{ choice_table(page.choices) }}</div>
+{{ choice_table(page.choices) }}
 {% call note() %}Real points do not include automatic substitutions. This page does not say whose team a choice was for.{% endcall %}
 {% else %}
-<p class="notice">No choice is saved yet. Open a team before a deadline to save the first one.</p>
+<p class="message">No choice is saved yet. Open a team before a deadline to save the first one.</p>
 {% endif %}
+</section>
 {% endblock %}

@@ -62,7 +62,7 @@ def test_team_page_starts_with_the_answer():
 
     assert "Make no transfer, captain Player 13" in html
     assert "Save the valued chips this GW." in html
-    assert html.index("Make no transfer, captain") < html.index("Compare the plans")
+    assert html.index("Make no transfer, captain") < html.index("Your squad")
 
 
 @pytest.mark.parametrize("plan, answer", [
@@ -123,7 +123,7 @@ def test_the_page_after_the_deadline():
     locked = render("team_view.html", team_page(team_view(deadline=past)))
     new_team = render("team_view.html", team_page(team_view([], deadline=past)))
 
-    assert "The plan before the deadline" in locked and "Ask the AI models" not in locked
+    assert "This is the plan before the deadline." in locked and "Ask the AI models" not in locked
     assert "GW18 has started, so its plans are closed." in new_team
 
 

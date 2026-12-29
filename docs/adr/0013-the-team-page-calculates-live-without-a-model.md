@@ -67,6 +67,10 @@ The model key is worth money, so these rules protect it:
 
 The page shows the official FPL news for every player in the squad and in the plans. With `TAVILY_API_KEY`, the background thread also searches for each club's press conference in the last 60 hours before a deadline, at most once every 12 hours, so one deadline needs at most 100 searches. A model lists what the manager said. The search uses a fixed list of sites: the Premier League, its clubs and large news organisations. On 29 December 2026 the first open search returned a year-old article with a new date, and it showed B.Fernandes as ruled out next to a quote about something else. The code keeps a claim only if the quote is in the article word for word, the quote names the player, the speaker is named there, the player is one player of that club, and FPL has no newer news. The claims do not change a projection, and a visitor cannot start a search.
 
+### How the page looks
+
+The team page is a pitch: the decision is on the grass next to the line-up, and the plans are tabs that connect to it. A yellow card marks a warning or a doubt, and a red card marks "out" or "failed". Sections have a line on top and no box around them.
+
 ### Who used the page
 
 `visits.sqlite` holds the public team number, the team name, the action and the time. It holds no IP address. Only `/teams` shows it, behind its own passcode, because friends can have the passcode for the models. The team page tells visitors that it remembers the team number.

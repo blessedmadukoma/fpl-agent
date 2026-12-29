@@ -4,24 +4,20 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="htmx-config" content='{"includeIndicatorStyles": false}'>
-  <title>{% block title %}{% endblock %} · FPL agent</title>
+  <title>{% block title %}{% endblock %} | FPL agent</title>
   <script src="/static/app.js"></script>
   <link rel="stylesheet" href="/static/app.css">
   <script src="/static/htmx.min.js" defer></script>
 </head>
 <body hx-boost="true" hx-indicator=".topbar">
-<header class="topbar">
-  <div class="topbar-inner">
-    <a class="brand" href="/team"><span class="mark" aria-hidden="true">{% include "icons/team.svg" %}</span>FPL agent</a>
-    <nav class="nav" aria-label="Pages">
-      <a href="/team"{% if page.active == "team" %} aria-current="page"{% endif %}>Team</a>
-      <a href="/evals"{% if page.active == "evals" %} aria-current="page"{% endif %}>Evals</a>
-      <a href="/history"{% if page.active == "history" %} aria-current="page"{% endif %}>History</a>
-    </nav>
-    <button class="theme-toggle" type="button" data-theme-toggle aria-label="Switch between light and dark" title="Switch between light and dark">{% include "icons/theme.svg" %}</button>
-  </div>
+<header class="topbar wrap">
+  <a class="brand" href="/team">FPL agent</a>
+  <nav class="tabs" aria-label="Pages">
+    {% for tab in ["team", "evals", "history"] %}<a href="/{{ tab }}"{% if page.active == tab %} aria-current="page"{% endif %}>{{ tab|capitalize }}</a>{% endfor %}
+  </nav>
+  <button class="theme-toggle" type="button" data-theme-toggle aria-label="Switch between light and dark" title="Switch between light and dark">{% include "icons/theme.svg" %}</button>
 </header>
-<main class="main">
+<main>
 {% block main %}{% endblock %}
 </main>
 </body>

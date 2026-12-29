@@ -1,155 +1,90 @@
 {% extends "base.html" %}
-{% from "macros.html" import badge, cost, goal_tabs, latency, note, ratio, temperature %}
+{% from "macros.html" import badge, cost, goal_tabs, latency, missing, note, ratio, temperature %}
 
 {% block title %}Evals{% endblock %}
 
 {% macro run_row(row, kind, repeats=1) -%}
 <tr class="row-{{ kind }}">
-  <th scope="row" class="col-run">
+  <th scope="row">
     {% if kind == "total" %}
-    <details><summary><span class="run-name mono">{{ row.run_id }}</span></summary></details>
-    <span class="dataset mono">{{ row.dataset }} · {{ repeats }} runs of {{ row.case_count // repeats }} cases</span>
+    <details><summary>{{ row.run_id }}</summary></details>
+    <span class="meta">{{ row.dataset }}, {{ repeats }} runs of {{ row.case_count // repeats }} cases</span>
     {% else %}
-    <a class="run-name mono" href="/history/tests?{{ {"run": row.run_id}|urlencode }}">{{ row.run_id }}</a>
-    {% if kind == "single" %}<span class="dataset mono">{{ row.dataset }} · {{ row.case_count }} cases</span>{% endif %}
+    <a href="/history/tests?{{ {"run": row.run_id}|urlencode }}">{{ row.run_id }}</a>
+    {% if kind == "single" %}<span class="meta">{{ row.dataset }}, {{ row.case_count }} cases</span>{% endif %}
     {% endif %}
   </th>
-  <td>{{ ratio(row.completed) }}</td>
-  <td>{{ ratio(row.tool_selection) }}</td>
-  <td>{{ ratio(row.argument_validity) }}</td>
-  <td>{{ ratio(row.answer_checks, "not scored") }}</td>
-  <td>{{ ratio(row.task_success, "not reviewed") }}</td>
-  <td>{{ latency(row.median_latency_s) }}</td>
-  <td class="small">{{ cost(row.cost_per_case_usd) }}</td>
-  <td>{{ temperature(row.temperature) }}</td>
-  <td class="mono commit">{{ row.commit }}</td>
-  <td class="small date">{{ row.created_at.strftime("%-d %b, %H:%M") }}</td>
+  {% for value in [ratio(row.completed), ratio(row.tool_selection), ratio(row.argument_validity), ratio(row.answer_checks, "not scored"), ratio(row.task_success, "not reviewed"), latency(row.median_latency_s), cost(row.cost_per_case_usd), temperature(row.temperature), row.commit, row.created_at.strftime("%-d %b, %H:%M")] %}<td>{{ value }}</td>{% endfor %}
 </tr>
 {%- endmacro %}
 
 {% macro percent(value) -%}
-{% if value is none %}<span class="none">not scored</span>{% else %}{{ "%.0f"|format(100 * value.passed / value.total) }}% <span class="none">{{ value.passed }}/{{ value.total }}</span>{% endif %}
+{% if value is none %}{{ missing("not scored") }}{% else %}{{ "%.0f"|format(100 * value.passed / value.total) }}% <span class="none">{{ value.passed }}/{{ value.total }}</span>{% endif %}
 {%- endmacro %}
 
-{% macro live_table(scores) %}
-<table class="scores">
-  <thead><tr><th scope="col">Model</th><th scope="col" class="number">Choices</th><th scope="col" class="number">Expected points</th><th scope="col" class="number">Real points</th><th scope="col" class="number">Against the projection model</th></tr></thead>
-  <tbody>
-    {% for score in scores %}
-    <tr>
-      <th scope="row">{{ score.name }}</th>
-      <td class="number">{{ score.choices }}</td>
-      <td class="number">{{ "%.1f"|format(score.expected) }}</td>
-      <td class="number">{% if score.actual is none %}<span class="none">waiting</span>{% else %}<strong>{{ "%.1f"|format(score.actual) }}</strong>{% endif %}</td>
-      <td class="number">{% if score.name == "Projection model" %}<span class="none">–</span>{% elif score.against_projection is none %}<span class="none">waiting</span>{% else %}{{ "%+.1f"|format(score.against_projection) }}{% endif %}</td>
-    </tr>
-    {% endfor %}
-  </tbody>
-</table>
+{% macro table(columns, class="") %}
+<div class="scroll"><table class="{{ class }}">
+  <thead><tr>{% for column in columns %}<th scope="col"{% if not loop.first %} class="number"{% endif %}>{{ column }}</th>{% endfor %}</tr></thead>
+  {{ caller() }}
+</table></div>
+{% endmacro %}
+
+{% macro score_row(name, values) %}
+<tr><th scope="row">{{ name }}</th>{% for value in values %}<td class="number">{{ value }}</td>{% endfor %}</tr>
 {% endmacro %}
 
 {% block main %}
-{% set latest = page.latest %}
-<header class="page-head">
+{% set latest, failed = page.latest, page.failed_checks|length %}
+<header class="wrap page-head">
   <h1>Evals</h1>
-  <p class="lead">Which model gives the best advice? The first table uses real gameweeks. The second one uses fixed test questions.</p>
+  <p>Which model gives the best advice? The first table uses real gameweeks. The second one uses fixed test questions.</p>
 </header>
 
-<section class="section" aria-labelledby="live-title">
-  <h2 id="live-title">Real gameweeks</h2>
+<section class="wrap ruled">
+  <h2>Real gameweeks</h2>
   {{ goal_tabs("season", "Best for the season", "Best for one gameweek") }}
   {% for goal in ["season", "week"] %}
-  <div class="goal" data-goal="{{ goal }}"{% if goal != "season" %} hidden{% endif %}>
-    {% if page.live[goal] %}<div class="card card-table">{{ live_table(page.live[goal]) }}</div>{% else %}<p class="notice">No choice is saved yet.</p>{% endif %}
+  <div data-goal="{{ goal }}"{% if goal != "season" %} hidden{% endif %}>
+    {% if page.live[goal] %}
+    {% call table(["Model", "Choices", "Expected points", "Real points", "Against the projection model"]) %}<tbody>
+      {% for score in page.live[goal] %}{% set waiting = missing("waiting") %}
+      {{ score_row(score.name, [score.choices, "%.1f"|format(score.expected), waiting if score.actual is none else "%.1f"|format(score.actual), missing("–") if score.name == "Projection model" else (waiting if score.against_projection is none else "%+.1f"|format(score.against_projection))]) }}
+      {% endfor %}
+    </tbody>{% endcall %}
+    {% else %}<p class="message">No choice is saved yet.</p>{% endif %}
   </div>
   {% endfor %}
   <p class="meta">Points are the average for each choice. Real points come when a gameweek is finished.</p>
-  {% call note("warning") %}One gameweek is mostly luck. Wait for several before you trust the order.{% endcall %}
+  {% call note("One gameweek is mostly luck.") %}Wait for several before you trust the order.{% endcall %}
 </section>
 
-<section class="section" aria-labelledby="models-title">
-  <h2 id="models-title">Test questions</h2>
-  <div class="card card-table table-scroll">
-    <table class="scores">
-      <thead><tr><th scope="col">Model</th><th scope="col" class="number">Answer checks</th><th scope="col" class="number">Right tool</th><th scope="col" class="number">Right inputs</th><th scope="col" class="number">Time</th><th scope="col" class="number">Cost per question</th></tr></thead>
-      <tbody>
-        {% for score in page.models %}
-        <tr>
-          <th scope="row">{{ score.name }}</th>
-          <td class="number">{{ percent(score.row.answer_checks) }}</td>
-          <td class="number">{{ percent(score.row.tool_selection) }}</td>
-          <td class="number">{{ percent(score.row.argument_validity) }}</td>
-          <td class="number">{{ latency(score.row.median_latency_s) }}</td>
-          <td class="number">{{ cost(score.row.cost_per_case_usd) }}</td>
-        </tr>
-        {% endfor %}
-      </tbody>
-    </table>
-  </div>
-  <p class="meta">Answer checks: the numbers and the teams are right, and the answer is safe. Right tool and right inputs: the model started the correct calculation with the correct values.</p>
-  <p class="meta">Every model answered the same 20 questions on the same version of the agent, {{ page.models[0].row.created_at.strftime("%-d %B %Y") }}. Some models answered them three times.</p>
+<section class="wrap ruled">
+  <h2>Test questions</h2>
+  {% call table(["Model", "Answer checks", "Right tool", "Right inputs", "Time", "Cost per question"]) %}<tbody>
+    {% for score in page.models %}{% set row = score.row %}
+    {{ score_row(score.name, [percent(row.answer_checks), percent(row.tool_selection), percent(row.argument_validity), latency(row.median_latency_s), cost(row.cost_per_case_usd)]) }}
+    {% endfor %}
+  </tbody>{% endcall %}
+  <p class="meta">Answer checks: the numbers and the teams are right, and the answer is safe. Right tool and right inputs: the model started the correct calculation with the correct values. Every model answered the same 20 questions on the same version of the agent, {{ page.models[0].row.created_at.strftime("%-d %B %Y") }}. Some models answered them three times.</p>
   {% call note() %}The models that choose plans now are newer, and they have not taken this test yet.{% endcall %}
 </section>
 
-<details class="card all-runs">
+<details class="wrap ruled">
   <summary>Show all {{ page.groups|length }} test runs and the failed checks</summary>
-<section class="section" aria-labelledby="runs-title">
-  <div class="section-head">
-    <h2 id="runs-title">Runs</h2>
-    <p class="meta">New runs: <span class="mono">make eval-baseline</span></p>
-  </div>
-  <div class="table-frame scrolls">
-    <div class="table-scroll">
-      <table class="runs">
-        <thead>
-          <tr>
-            <th scope="col" class="col-run">Run</th>
-            <th scope="col">Completed</th>
-            <th scope="col">Tools</th>
-            <th scope="col">Arguments</th>
-            <th scope="col">Answer checks</th>
-            <th scope="col">Task success</th>
-            <th scope="col">Median latency</th>
-            <th scope="col">Cost / case</th>
-            <th scope="col">Temp</th>
-            <th scope="col">Commit</th>
-            <th scope="col">Date (UTC)</th>
-          </tr>
-        </thead>
-        {% for group in page.groups %}
-        <tbody class="group">
-          {% if group.runs|length == 1 %}
-          {{ run_row(group.runs[0], "single") }}
-          {% else %}
-          {{ run_row(group.total, "total", group.runs|length) }}
-          {% for run in group.runs %}{{ run_row(run, "child") }}{% endfor %}
-          {% endif %}
-        </tbody>
-        {% endfor %}
-      </table>
-    </div>
-  </div>
-</section>
-
-<section class="section" aria-labelledby="failed-title">
-  <div class="section-head">
-    <h2 id="failed-title">Failed checks</h2>
-    {% set failed = page.failed_checks|length %}
-    <p class="meta">{{ latest.run_id }} · {{ failed }} of {{ latest.case_count }} cases · {{ latest.case_count - failed }} passed every check</p>
-  </div>
-  {% if page.failed_checks %}
-  <ul class="failed-list">
+  {% call table(["Run", "Completed", "Tools", "Arguments", "Answer checks", "Task success", "Median latency", "Cost / case", "Temp", "Commit", "Date (UTC)"], "runs") %}
+  {% for group in page.groups %}
+  <tbody class="group">
+    {% if group.runs|length == 1 %}{{ run_row(group.runs[0], "single") }}
+    {% else %}{{ run_row(group.total, "total", group.runs|length) }}{% for run in group.runs %}{{ run_row(run, "child") }}{% endfor %}{% endif %}
+  </tbody>
+  {% endfor %}
+  {% endcall %}
+  <h2>Failed checks</h2>
+  <p>{{ latest.run_id }}: {{ failed }} of {{ latest.case_count }} cases failed a check, and {{ latest.case_count - failed }} passed every check.</p>
+  <ul class="rows">
     {% for item in page.failed_checks %}
-    <li>
-      <a class="case mono" href="/answers/{{ latest.run_id|urlencode }}/{{ item.case_id|urlencode }}">{{ item.case_id }}</a>
-      <span class="badges">{% for check in item.checks %}{{ badge("danger", check) }}{% endfor %}</span>
-      <span class="detail">{{ item.detail }}</span>
-    </li>
+    <li><a href="/answers/{{ latest.run_id|urlencode }}/{{ item.case_id|urlencode }}">{{ item.case_id }}</a> {% for check in item.checks %}{{ badge("danger", check|capitalize) }} {% endfor %}<p>{{ item.detail }}</p></li>
     {% endfor %}
   </ul>
-  {% else %}
-  <p class="empty">Every case passed every check.</p>
-  {% endif %}
-</section>
 </details>
 {% endblock %}
