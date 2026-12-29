@@ -10,7 +10,7 @@ import pandas as pd
 from pydantic import BaseModel
 
 from fpl.context import load_context
-from fpl.optimise.chip_decision import CHIPS, ChipOption, chip_projection_gws
+from fpl.optimise.chip_decision import CHIPS, DECAY, ChipDecision, ChipOption, chip_projection_gws
 from fpl.optimise.solver import GwPlan, SolverSettings, optimise
 from fpl.projections import registry
 from fpl.projections.horizon import horizon_table
@@ -29,6 +29,7 @@ class PlanPlayer(BaseModel):
     club: str
     expected_points: float
     news: str | None = None
+    fixture: str = ""
 
 
 class GameweekPlan(BaseModel):
@@ -80,9 +81,10 @@ def build_options(context: dict, con: duckdb.DuckDBPyConnection) -> GameweekOpti
     result = recommend_from_projections(
         ctx, team, ep[gws], SolverSettings(), THRESHOLD, chip_ep=ep[chip_gws] if chip_gws else None)
 
-    clubs = con.execute("select team_id, short_name from teams where season = ?", [ctx.season]).df()
+    clubs = ctx.teams.set_index("team_id").short_name
     players = ctx.state.set_index("element").assign(
-        club=lambda state: state.team.map(clubs.set_index("team_id").short_name), ep=ep[ctx.gw])
+        club=lambda state: state.team.map(clubs), ep=ep[ctx.gw],
+        fixture=lambda state: state.team.map(_fixtures(ctx.fixtures[ctx.fixtures.gw == ctx.gw], clubs)).fillna("No match"))
 
     hold, transfers = result.hold.gws[0], result.plan.gws[0]
     chosen = transfers if result.make_transfers else hold
@@ -103,13 +105,47 @@ def build_options(context: dict, con: duckdb.DuckDBPyConnection) -> GameweekOpti
     decision = result.chip_decision
     if decision.chip is not None:
         model_choice = next(number for number, plan in enumerate(plans) if plan.chip == decision.chip)
-    plans[model_choice].reason = decision.reason
+    plans[model_choice].reason = " ".join(filter(None, [
+        _chip_reason(decision, ctx.gw),
+        "" if decision.chip == "freehit" else _transfer_reason(result.gain if transfers.buy else None, gws)]))
     for plan in plans:
         plan.chips_kept = [option.name for option in decision.options if option.available and option.chip != plan.chip]
 
     return GameweekOptions(season=ctx.season, gw=ctx.gw, plans=plans, model_choice=model_choice,
                            free_transfers=team.free_transfers,
                            chips=[option for option in decision.options if option.available])
+
+
+def _fixtures(fixtures: pd.DataFrame, clubs: pd.Series) -> dict[int, str]:
+    """The opponents of each club this gameweek, for example "LEE (A)"."""
+    opponents = {}
+    for match in fixtures.itertuples():
+        opponents.setdefault(match.team_h, []).append(f"{clubs[match.team_a]} (H)")
+        opponents.setdefault(match.team_a, []).append(f"{clubs[match.team_h]} (A)")
+    return {team: ", ".join(names) for team, names in opponents.items()}
+
+
+def _chip_reason(decision: ChipDecision, gw: int) -> str:
+    valued = [option for option in decision.options if option.available and option.best_gain is not None]
+    if decision.chip is None:
+        return " ".join(f"Keep the {option.name}: GW{option.planned_gw} looks better for it."
+                        for option in valued if option.planned_gw is not None)
+
+    chip = next(option for option in valued if option.chip == decision.chip)
+    reason = f"The {chip.name} adds about {chip.gain_now:.1f} points now."
+    if chip.best_gw != gw:
+        reason += (f" GW{chip.best_gw} shows {chip.best_gain:.1f}, but later projections are less certain, "
+                   f"so the model takes {1 - DECAY:.0%} off for each week of waiting.")
+    return f"{reason} The chip expires after GW{chip.expires_gw}."
+
+
+def _transfer_reason(gain: float | None, gws: list[int]) -> str:
+    if gain is None:
+        return "No transfer adds points."
+    weeks = f"GW{gws[0]} to GW{gws[-1]}"
+    if gain >= THRESHOLD:
+        return f"The transfers add about {gain:.1f} points over {weeks}."
+    return f"The best transfers add only {gain:.1f} points over {weeks}, so the model keeps them for later."
 
 
 def _free_hit(ep: pd.DataFrame, state: pd.DataFrame, team: TeamState) -> GwPlan:
@@ -125,7 +161,8 @@ def _plan(title: str, plan: GwPlan, players: pd.DataFrame, chip: str | None = No
     def details(element: int) -> PlanPlayer:
         row = players.loc[element]
         return PlanPlayer(element_id=element, name=row.web_name, position=row.position, club=row.club,
-                          expected_points=round(float(row.ep), 2), news=None if row.status == "a" else row.news)
+                          expected_points=round(float(row.ep), 2), news=None if row.status == "a" else row.news,
+                          fixture=row.fixture)
 
     return GameweekPlan(
         title=title, chip=chip, sells=[players.at[p, "web_name"] for p in plan.sell],

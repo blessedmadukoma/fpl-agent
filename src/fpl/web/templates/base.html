@@ -1,4 +1,3 @@
-{% from "macros.html" import temperature -%}
 <!doctype html>
 <html lang="en-GB">
 <head>
@@ -11,38 +10,19 @@
   <script src="/static/htmx.min.js" defer></script>
 </head>
 <body>
-{% set shell = page.shell %}
-<div class="layout">
-  <header class="shell">
-    <div class="shell-head">
-      <a class="brand" href="/team">
-        <span class="mark" aria-hidden="true">fpl</span>
-        <span class="brand-text"><strong>FPL agent</strong><span>Season 2026-27</span></span>
-      </a>
-      <button class="icon-button sidebar-toggle" type="button" data-toggle="sidebar" aria-expanded="true" aria-label="Collapse sidebar" title="Collapse sidebar">{% include "icons/sidebar.svg" %}</button>
-    </div>
+<header class="topbar">
+  <div class="topbar-inner">
+    <a class="brand" href="/team"><span class="mark" aria-hidden="true">{% include "icons/team.svg" %}</span>FPL agent</a>
     <nav class="nav" aria-label="Pages">
-      <a href="/team"{% if shell.active == "team" %} aria-current="page"{% endif %} title="Your team">{% include "icons/team.svg" %}<span class="label">Team</span></a>
-      <a href="/evals"{% if shell.active == "evals" %} aria-current="page"{% endif %} title="Evals">{% include "icons/evals.svg" %}<span class="label">Evals</span></a>
-      <a href="/history"{% if shell.active == "history" %} aria-current="page"{% endif %} title="History">{% include "icons/history.svg" %}<span class="label">History</span></a>
+      <a href="/team"{% if page.active == "team" %} aria-current="page"{% endif %}>Team</a>
+      <a href="/evals"{% if page.active == "evals" %} aria-current="page"{% endif %}>Evals</a>
+      <a href="/history"{% if page.active == "history" %} aria-current="page"{% endif %}>History</a>
     </nav>
-    <button class="theme-toggle" type="button" data-toggle="theme" title="Switch between light and dark">{% include "icons/theme.svg" %}<span class="label">Switch theme</span></button>
-    {% if shell.active != "team" %}
-    <dl class="data-status">
-      <div class="status-model">
-        <dt>Pilot model</dt>
-        <dd class="mono">{{ shell.pilot_model }} · temp {{ temperature(shell.pilot_temperature) }}</dd>
-      </div>
-      <div class="status-snapshot">
-        <dt>Snapshot</dt>
-        <dd>GW{{ shell.snapshot_gw }} · {{ shell.snapshot_created_at.strftime("%-d %b, %H:%M") }}</dd>
-      </div>
-    </dl>
-    {% endif %}
-  </header>
-  <main class="main">
-    {% block main %}{% endblock %}
-  </main>
-</div>
+    <button class="theme-toggle" type="button" data-theme-toggle aria-label="Switch between light and dark" title="Switch between light and dark">{% include "icons/theme.svg" %}</button>
+  </div>
+</header>
+<main class="main">
+{% block main %}{% endblock %}
+</main>
 </body>
 </html>

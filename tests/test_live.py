@@ -1,10 +1,8 @@
-"""Answer the team page without the network: only the FPL calls and the calculations are replaced."""
+"""Prepare the team views without the network: only the FPL calls and the calculations are replaced."""
 
 from collections import Counter
-from contextlib import nullcontext
 from datetime import UTC, datetime, timedelta
 
-import duckdb
 import httpx
 import pandas as pd
 import pytest
@@ -14,77 +12,155 @@ from fpl import live
 from fpl.advisers import AdviserError
 from fpl.config import Settings
 from fpl.live import LiveError, LiveTeams
+from fpl.storage import connect, replace_rows
 from fpl.team_state import NoSquadYet
 
 
 @pytest.fixture
 def calls(monkeypatch):
-    calls = {"refresh": 0, "team": 0, "squad": 0, "deadline": datetime.now(UTC) + timedelta(hours=1)}
+    calls = Counter()
+    state = {"deadline": datetime.now(UTC) + timedelta(hours=1)}
 
     def update_current(client, con):
         calls["refresh"] += 1
-        return {"next_gw": 18, "next_deadline": pd.Timestamp(calls["deadline"]), "finished_gws": [17]}
+        replace_rows(con, "events", pd.DataFrame({"season": ["2026-27"], "gw": [18], "finished": [False]}), gw=18)
+        return {"next_gw": 18, "next_deadline": pd.Timestamp(state["deadline"]), "finished_gws": [17]}
 
     def current_team(con, client, entry_id):
-        calls["team"] += 1
+        calls["team", entry_id] += 1
         return None, team_state()
 
-    def get_my_team(context, con):
-        calls["squad"] += 1
-        return squad_answer()
+    def build_options(context, con):
+        calls["options"] += 1
+        return gameweek_options()
 
-    monkeypatch.setattr(live, "connect", lambda settings: nullcontext())
-    monkeypatch.setattr(live, "connect_path", lambda path, read_only: nullcontext())
     monkeypatch.setattr(live, "ensure_history", lambda settings, con, gws: None)
     monkeypatch.setattr(live, "load_odds", lambda settings, con, season: None)
     monkeypatch.setattr(live, "update_current", update_current)
     monkeypatch.setattr(live, "current_team", current_team)
-    monkeypatch.setattr(live, "get_my_team", get_my_team)
+    monkeypatch.setattr(live, "get_my_team", lambda context, con: squad_answer())
+    monkeypatch.setattr(live, "build_options", build_options)
+    calls.state = state
     return calls
 
 
 @pytest.fixture
-def teams(calls, tmp_path):
-    return LiveTeams(Settings(entry_id=None, data_dir=tmp_path))
+def settings(tmp_path):
+    return Settings(entry_id=None, data_dir=tmp_path, llm_api_key="key", ask_passcode="right")
 
 
-def test_a_second_request_uses_the_saved_answer(teams, calls):
-    first = teams.answer(1, "squad")
-    second = teams.answer(1, "squad")
-
-    assert first == second
-    assert (calls["refresh"], calls["team"], calls["squad"]) == (1, 1, 1)
+@pytest.fixture
+def teams(calls, settings):
+    return LiveTeams(settings)
 
 
-def test_old_data_is_loaded_again(teams, calls):
-    teams.answer(1, "squad")
-    teams._data.created_at -= live.REFRESH_AFTER + timedelta(seconds=1)
-    teams.answer(1, "squad")
+def test_only_the_first_visit_calculates(teams, calls):
+    assert teams.ready_view(1) is None
 
-    assert (calls["refresh"], calls["team"], calls["squad"]) == (2, 2, 2)
+    view = teams.view(1)
+
+    assert teams.ready_view(1) == teams.view(1) == view
+    assert (calls["refresh"], calls["team", 1], calls["options"]) == (1, 1, 1)
+    assert [saved.plan.title for saved in view.gameweeks["season"][0].plans] == [
+        "No transfer", "No transfer", "1 transfer", "Triple Captain"]
 
 
-def test_no_answer_between_the_deadline_and_the_last_match(teams, calls):
-    calls["deadline"] = datetime.now(UTC) - timedelta(minutes=1)
+def test_a_restart_keeps_the_views(teams, calls, settings):
+    view = teams.view(1)
+    restarted = LiveTeams(settings)
 
-    with pytest.raises(LiveError, match="GW18 deadline has passed"):
-        teams.answer(1, "squad")
+    restarted.load_saved()
+
+    assert restarted.ready_view(1) == view
+    assert len(restarted.choices) == 2
+    assert calls["options"] == 1
+
+
+def test_a_view_from_another_version_is_calculated_again(teams, settings):
+    teams.view(1)
+    with connect(settings) as con:
+        con.execute("update team_views set view = '{}'")
+    restarted = LiveTeams(settings)
+
+    restarted.load_saved()
+
+    assert restarted.ready_view(1) is None
+    assert restarted.view(1)
+
+
+def test_an_empty_server_has_nothing_to_load(teams):
+    teams.load_saved()
+
+    assert teams.ready_view(1) is None
+    assert teams.choices == []
+
+
+def test_the_background_work_renews_the_recent_teams_only(teams, calls, monkeypatch):
+    monkeypatch.setattr(live, "MAX_KEPT_TEAMS", 2)
+    for entry_id in (1, 2, 3):
+        teams.view(entry_id)
+    teams.ready_view(1)
+
+    teams.renew()
+
+    assert [calls["team", entry_id] for entry_id in (1, 2, 3)] == [2, 1, 2]
+    assert teams.ready_view(2) is None
+    assert calls["refresh"] == 2
+
+
+def test_a_team_that_disappears_does_not_stop_the_others(teams, calls, monkeypatch):
+    teams.view(1)
+    teams.view(2)
+    current_team = live.current_team
+
+    def without_team_2(con, client, entry_id):
+        if entry_id == 2:
+            raise http_error(404)
+        return current_team(con, client, entry_id)
+
+    monkeypatch.setattr(live, "current_team", without_team_2)
+    teams.renew()
+
+    assert teams.ready_view(2) is None
+    assert calls["team", 1] == 2
+
+
+def test_the_plans_stay_after_the_deadline(teams, calls):
+    teams.view(1)
+    calls.state["deadline"] = datetime.now(UTC) - timedelta(minutes=1)
+
+    teams.renew()
+    view = teams.ready_view(1)
+
+    assert view.locked
+    assert view.gameweeks["season"][0].gw == 18
+    assert view.models_to_ask == {"season": [], "week": []}
+    assert calls["options"] == 1
+
+
+def test_a_new_team_after_the_deadline_has_no_plans(teams, calls):
+    calls.state["deadline"] = datetime.now(UTC) - timedelta(minutes=1)
+
+    assert teams.view(1).gameweeks == {"season": [], "week": []}
 
 
 def test_the_number_of_new_teams_is_limited(teams, monkeypatch):
-    monkeypatch.setattr(live, "MAX_TEAMS_PER_REFRESH", 1)
-    teams.answer(1, "squad")
+    monkeypatch.setattr(live, "MAX_NEW_TEAMS", 1)
+    teams.view(1)
 
-    with pytest.raises(LiveError, match="Too many teams"):
-        teams.answer(2, "squad")
-    assert teams.answer(1, "squad")
+    with pytest.raises(LiveError, match="Too many new teams"):
+        teams.view(2)
+    assert teams.view(1)
 
 
-def test_a_busy_server_does_not_wait_forever(teams, monkeypatch):
+def test_a_busy_server_answers_the_known_teams(teams, monkeypatch):
+    teams.view(1)
     monkeypatch.setattr(live, "MAX_WAIT_S", 0.01)
 
-    with teams._lock, pytest.raises(LiveError, match="Try again in a minute"):
-        teams.answer(1, "squad")
+    with teams._lock:
+        assert teams.view(1)
+        with pytest.raises(LiveError, match="Try again in a minute"):
+            teams.view(2)
 
 
 def http_error(status: int) -> httpx.HTTPStatusError:
@@ -102,7 +178,7 @@ def test_a_team_that_fpl_cannot_show(teams, monkeypatch, error, message):
     monkeypatch.setattr(live, "current_team", current_team)
 
     with pytest.raises(LiveError, match=message):
-        teams.answer(1, "squad")
+        teams.view(1)
 
 
 def test_another_http_error_is_not_hidden(teams, monkeypatch):
@@ -112,11 +188,11 @@ def test_another_http_error_is_not_hidden(teams, monkeypatch):
     monkeypatch.setattr(live, "current_team", current_team)
 
     with pytest.raises(httpx.HTTPStatusError):
-        teams.answer(1, "squad")
+        teams.view(1)
 
 
 @pytest.fixture
-def models(teams, calls, monkeypatch, tmp_path):
+def models(monkeypatch):
     asked = []
 
     def ask(settings, model, options, goal):
@@ -125,12 +201,7 @@ def models(teams, calls, monkeypatch, tmp_path):
             raise AdviserError("no JSON")
         return options.plans[1]
 
-    con = duckdb.connect()
-    monkeypatch.setattr(live, "connect", lambda settings: nullcontext(con))
-    monkeypatch.setattr(live, "connect_path", lambda path, read_only: nullcontext(con))
-    monkeypatch.setattr(live, "build_options", lambda context, con: gameweek_options())
     monkeypatch.setattr(live, "ask", ask)
-    teams._settings = Settings(entry_id=None, data_dir=tmp_path, llm_api_key="key", ask_passcode="right")
     return asked
 
 
@@ -139,6 +210,10 @@ def test_each_model_chooses_once_a_day_for_a_team(teams, models):
     assert teams.ask_models(1, "right", "season") == ["GLM 5.4"]
 
     assert Counter(models) == {"kimi-k3.1-pro": 1, "deepseek-v4.1-flash:1214": 1, "glm-5.4": 2}
+    view = teams.ready_view(1)
+    assert view.models_to_ask["season"] == ["GLM 5.4"]
+    assert {saved.chosen_by for saved in view.gameweeks["season"][0].plans} == {
+        "", "Projection model", "Kimi K3.1 Pro", "DeepSeek V4.1 Flash"}
 
 
 def test_each_goal_has_its_own_choice(teams, models):
@@ -148,6 +223,14 @@ def test_each_goal_has_its_own_choice(teams, models):
     assert Counter(models)["kimi-k3.1-pro"] == 2
 
 
+def test_no_page_view_asks_a_model(teams, models):
+    teams.view(1)
+    teams.ready_view(1)
+    teams.renew()
+
+    assert models == []
+
+
 def test_a_wrong_passcode_reaches_no_model(teams, models):
     for passcode in ("", "wrong", "r\u00e9"):
         with pytest.raises(LiveError, match="passcode is not correct"):
@@ -155,9 +238,17 @@ def test_a_wrong_passcode_reaches_no_model(teams, models):
     assert models == []
 
 
-@pytest.mark.parametrize("settings", [{"llm_api_key": "key"}, {"ask_passcode": "right"}])
-def test_the_models_are_off_without_the_key_or_the_passcode(teams, models, tmp_path, settings):
-    teams._settings = Settings(entry_id=None, data_dir=tmp_path, **settings)
+def test_no_model_chooses_after_the_deadline(teams, calls, models):
+    calls.state["deadline"] = datetime.now(UTC) - timedelta(minutes=1)
+
+    with pytest.raises(LiveError, match="GW18 deadline has passed"):
+        teams.ask_models(1, "right", "season")
+    assert models == []
+
+
+@pytest.mark.parametrize("keys", [{"llm_api_key": "key"}, {"ask_passcode": "right"}])
+def test_the_models_are_off_without_the_key_or_the_passcode(calls, tmp_path, keys):
+    teams = LiveTeams(Settings(entry_id=None, data_dir=tmp_path, **keys))
 
     assert not teams.may_ask("")
     assert not teams.may_ask("right")

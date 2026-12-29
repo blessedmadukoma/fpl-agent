@@ -1,26 +1,20 @@
 """Example page data with real figures, for building and testing the templates without the app."""
 
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 
-from fpl.agent.schemas import (
-    ChipGwValues, ChipValuesResult, MyTeamSchema, PlayerDetails, RecommendationResult, SelectedGwPlan,
-    SquadPlayerSchema,
-)
+from fpl.agent.schemas import MyTeamSchema, SquadPlayerSchema
 from fpl.evals.export import EXPORT_DIR, RunExport
-from fpl.live import PlansAnswer
+from fpl.live import OwnResult, TeamView
 from fpl.optimise.chip_decision import ChipOption
 from fpl.options import GameweekOptions, GameweekPlan, PlanPlayer
+from fpl.plans import LiveChoice, SavedGameweek, SavedPlan
 from fpl.team_state import TeamState
 from fpl.web.pages import (
-    AnswerPage, EvalsPage, FailedCheck, HistoryPage, HistoryRow, Ratio, RunGroup, RunRow, Shell, TeamPage,
+    AnswerPage, EvalsPage, FailedCheck, HistoryPage, HistoryRow, LivePage, LiveScore, ModelScore, Ratio, RunGroup,
+    RunRow, TeamPage,
 )
 
 LATEST_RUN = "step19e-glm-5-3-cloud-t0-r1"
-
-
-def shell(active: str) -> Shell:
-    return Shell(active=active, snapshot_gw=9, snapshot_created_at=datetime.fromisoformat("2026-10-28T21:26:50Z"),
-                 pilot_model="glm-5.3:cloud", pilot_temperature=0.0)
 
 
 def load(run_id: str) -> RunExport:
@@ -55,7 +49,9 @@ def evals_page() -> EvalsPage:
     post_gw6 = row("post-gw6-01", "fpl-agent-v2 · 9e37fb", 20, (19, 20), (15, 20), (10, 20), None, (11, 20),
                    "gemma4:12b", None, 19.286, None, "de44110", "2026-10-14T17:49:09+00:00")
     return EvalsPage(
-        shell=shell("evals"),
+        live={"season": [LiveScore("Projection model", 2, 1, 55.0, 60.0, 0.0), LiveScore("GLM 5.4", 2, 1, 54.0, 57.5, -2.5)],
+              "week": [LiveScore("Projection model", 1, 0, 58.0, None, None)]},
+        models=[ModelScore("GLM 5.3", glm_total), ModelScore("Gemma 4 12B", step18b)],
         latest=latest,
         groups=[
             RunGroup(group=LATEST_RUN, total=latest, runs=[latest]),
@@ -81,7 +77,7 @@ def history_page(page: int = 1) -> HistoryPage:
         for case in export.cases
     ]
     rows.sort(key=lambda r: r.asked_at, reverse=True)
-    return HistoryPage(shell=shell("history"), q="", run="", status="", tool="", page=page, page_size=10,
+    return HistoryPage(q="", run="", status="", tool="", page=page, page_size=10,
                        total=len(rows), run_options=[LATEST_RUN, "step19d-glm-5-3-cloud-t0-r1"],
                        tool_options=["get_my_team", "get_player_summary", "get_recommendation"],
                        rows=rows[(page - 1) * 10:page * 10])
@@ -90,7 +86,7 @@ def history_page(page: int = 1) -> HistoryPage:
 def answer_page(run_id: str = LATEST_RUN, case_id: str = "ambiguous-player-name") -> AnswerPage:
     export = load(run_id)
     case = next(case for case in export.cases if case.case_id == case_id)
-    return AnswerPage(shell=shell("history"), run=export.run, case=case)
+    return AnswerPage(run=export.run, case=case)
 
 
 SNAPSHOT_AT = datetime.fromisoformat("2026-12-29T10:57:00+00:00")
@@ -115,33 +111,9 @@ def squad_answer() -> MyTeamSchema:
                         free_transfers=2, available_chips=["3xc (until GW19)"], used_chips=[], squad_players=players)
 
 
-def transfers_answer(make_transfers: bool) -> RecommendationResult:
-    players = [
-        PlayerDetails(element_id=number, player_name=f"Player {number}", position=position, club="ARS",
-                      current_price=65, status="a")
-        for number, position in enumerate([*POSITIONS, "FWD"], start=1)
-    ]
-    plan = SelectedGwPlan(gw=18, buys=[16] if make_transfers else [], sells=[15] if make_transfers else [],
-                          team_xi=[1, 3, 4, 5, 8, 9, 10, 11, 13, 14, 16 if make_transfers else 15],
-                          ordered_bench=[2, 6, 7, 12], captain=13, vice_captain=14, hits=0, expected_points=50.4)
-    return RecommendationResult(snapshot_id="live", as_of=SNAPSHOT_AT, season="2026-27", target_gw=18, model="full",
-                                actual_gws=[18, 19, 20, 21], threshold=2.0, allowed_hits=0, plan_objective=202.2,
-                                hold_objective=200.0, gain=2.2 if make_transfers else 0.5,
-                                make_transfers=make_transfers, players=players, selected_gw_plans=[plan],
-                                assumptions=[])
-
-
-def chips_answer(available: list[str]) -> ChipValuesResult:
-    values = [ChipGwValues(gw=18, your_xi=50.0, triple_captain=5.5, bench_boost=9.0, free_hit=4.0),
-              ChipGwValues(gw=19, your_xi=48.0, triple_captain=4.5, bench_boost=11.0, free_hit=6.0)]
-    return ChipValuesResult(snapshot_id="live", as_of=SNAPSHOT_AT, season="2026-27", target_gw=18, model="full",
-                            values=values, best_gws={"triple_captain": 18, "bench_boost": 19, "free_hit": 19},
-                            available_chips=available, assumptions=[])
-
-
 def gameweek_plan(title="No transfer", chip=None, captain=13, buys=(), points=4.0) -> GameweekPlan:
     players = [PlanPlayer(element_id=number, name=f"Player {number}", position=position, club="ARS",
-                          expected_points=points)
+                          expected_points=points, fixture="LEE (A)")
                for number, position in enumerate(POSITIONS, start=1)]
     starters = {1, 3, 4, 5, 8, 9, 10, 11, 13, 14, 15}
     return GameweekPlan(title=title, chip=chip, sells=["Player 12"] if buys else [], buys=list(buys),
@@ -159,10 +131,40 @@ def gameweek_options(gw=18) -> GameweekOptions:
         chips=[ChipOption("3xc", "Triple Captain", True, expires_gw=19, gain_now=5.5, best_gw=18, best_gain=5.5)])
 
 
-def plans_answer(gameweeks=(), own_results=None, models=("GLM 5.4",)) -> PlansAnswer:
-    return PlansAnswer(target_gw=18, as_of=SNAPSHOT_AT, options=gameweek_options(), gameweeks=list(gameweeks),
-                       own_results=own_results or {}, models_to_ask=list(models))
+def saved_week(gw=18, finished=False, plans=None) -> SavedGameweek:
+    options = gameweek_options(gw)
+    plans = plans or [SavedPlan("Projection model", options.plans[0]), SavedPlan("", options.plans[1]),
+                      SavedPlan("", options.plans[2])]
+    return SavedGameweek(gw, finished, plans)
 
 
-def team_page(box="squad", answer=None) -> TeamPage:
-    return TeamPage(shell=shell("team"), team_id="1", box=box, team=team_state(), answer=answer or squad_answer())
+def team_view(weeks=None, own_results=None, models=("GLM 5.4",), deadline=None) -> TeamView:
+    weeks = [saved_week()] if weeks is None else weeks
+    return TeamView(
+        entry_id=1, team_name="Example FC", based_on_gw=17, gw=18, deadline=deadline or datetime.now(UTC) + timedelta(hours=1),
+        as_of=SNAPSHOT_AT, bank_in_tenths=15, free_transfers=2, chips=gameweek_options().chips,
+        squad=squad_answer().squad_players, gameweeks={"season": weeks, "week": weeks}, own_results=own_results or {},
+        models_to_ask={"season": list(models), "week": list(models)})
+
+
+def finished_view() -> TeamView:
+    played = saved_week(17, True, [
+        SavedPlan("Projection model", gameweek_plan(), 58),
+        SavedPlan("Kimi K3.1 Pro", gameweek_plan("Triple Captain", chip="3xc"), 61),
+        SavedPlan("", gameweek_plan("1 transfer", buys=["Player 16"]), 49)])
+    return team_view([saved_week(), played], {17: OwnResult(60, "Player 13", "3xc")})
+
+
+def team_page(view=None, **fields) -> TeamPage:
+    return TeamPage(team_id="1", view=view or team_view(), **fields)
+
+
+def live_choices() -> list[LiveChoice]:
+    plan = gameweek_plan("1 transfer", buys=["Player 16"]).model_copy(update={"reason": "Player 16 has the better match."})
+    return [LiveChoice(18, False, "season", SavedPlan("GLM 5.4", plan, None, SNAPSHOT_AT), None),
+            LiveChoice(17, True, "week", SavedPlan("Projection model", gameweek_plan(), 58, SNAPSHOT_AT), 58),
+            LiveChoice(17, True, "week", SavedPlan("GLM 5.4", plan, 51, SNAPSHOT_AT), 58)]
+
+
+def live_page() -> LivePage:
+    return LivePage(live_choices())

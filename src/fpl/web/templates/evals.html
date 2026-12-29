@@ -1,15 +1,7 @@
 {% extends "base.html" %}
-{% from "macros.html" import badge, ratio, temperature, latency, cost %}
+{% from "macros.html" import badge, cost, goal_tabs, latency, ratio, temperature %}
 
 {% block title %}Evals{% endblock %}
-
-{% macro stat(label, value, note) -%}
-<div class="stat">
-  <p class="stat-label">{{ label }}</p>
-  <p class="stat-value">{{ value }}</p>
-  <p class="stat-note">{{ note }}</p>
-</div>
-{%- endmacro %}
 
 {% macro run_row(row, kind, repeats=1) -%}
 <tr class="row-{{ kind }}">
@@ -18,7 +10,7 @@
     <details><summary><span class="run-name mono">{{ row.run_id }}</span></summary></details>
     <span class="dataset mono">{{ row.dataset }} · {{ repeats }} runs of {{ row.case_count // repeats }} cases</span>
     {% else %}
-    <a class="run-name mono" href="/history?{{ {"run": row.run_id}|urlencode }}">{{ row.run_id }}</a>
+    <a class="run-name mono" href="/history/tests?{{ {"run": row.run_id}|urlencode }}">{{ row.run_id }}</a>
     {% if kind == "single" %}<span class="dataset mono">{{ row.dataset }} · {{ row.case_count }} cases</span>{% endif %}
     {% endif %}
   </th>
@@ -35,34 +27,74 @@
 </tr>
 {%- endmacro %}
 
+{% macro percent(value) -%}
+{% if value is none %}<span class="none">not scored</span>{% else %}{{ "%.0f"|format(100 * value.passed / value.total) }}% <span class="none">{{ value.passed }}/{{ value.total }}</span>{% endif %}
+{%- endmacro %}
+
+{% macro live_table(scores) %}
+<table class="scores">
+  <thead><tr><th scope="col">Model</th><th scope="col" class="number">Choices</th><th scope="col" class="number">Expected points</th><th scope="col" class="number">Real points</th><th scope="col" class="number">Against the projection model</th></tr></thead>
+  <tbody>
+    {% for score in scores %}
+    <tr>
+      <th scope="row">{{ score.name }}</th>
+      <td class="number">{{ score.choices }}</td>
+      <td class="number">{{ "%.1f"|format(score.expected) }}</td>
+      <td class="number">{% if score.actual is none %}<span class="none">waiting</span>{% else %}<strong>{{ "%.1f"|format(score.actual) }}</strong>{% endif %}</td>
+      <td class="number">{% if score.name == "Projection model" %}<span class="none">–</span>{% elif score.against_projection is none %}<span class="none">waiting</span>{% else %}{{ "%+.1f"|format(score.against_projection) }}{% endif %}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% endmacro %}
+
 {% block main %}
 {% set latest = page.latest %}
-<div class="page-header">
-  <div>
-    <h1>Evals</h1>
-    <p class="lead">Fixed cases run against a frozen snapshot. Each case is scored on tool selection and argument validity; runs from Step 19 also have answer checks for numbers, teams and safety.</p>
-  </div>
-  <p class="cli-hint mono">New runs: make eval-baseline</p>
-</div>
+<header class="page-head">
+  <h1>Evals</h1>
+  <p class="lead">Which model gives the best advice? The first table uses real gameweeks. The second one uses fixed test questions.</p>
+</header>
 
-<section class="section" aria-labelledby="latest-title">
-  <div class="section-head">
-    <h2 id="latest-title">Latest full run</h2>
-    <p class="meta">{{ latest.run_id }} · {{ latest.model }} · temp {{ temperature(latest.temperature) }} · commit {{ latest.commit }} · {{ latest.created_at.strftime("%-d %b %Y, %H:%M") }} UTC</p>
+<section class="section" aria-labelledby="live-title">
+  <h2 id="live-title">Real gameweeks</h2>
+  {{ goal_tabs("season", "Best for the season", "Best for one gameweek") }}
+  {% for goal in ["season", "week"] %}
+  <div class="goal" data-goal="{{ goal }}"{% if goal != "season" %} hidden{% endif %}>
+    {% if page.live[goal] %}<div class="card card-table">{{ live_table(page.live[goal]) }}</div>{% else %}<p class="notice">No choice is saved yet.</p>{% endif %}
   </div>
-  <div class="stats">
-    {{ stat("Completed", ratio(latest.completed), "cases returned an answer") }}
-    {{ stat("Tool selection", ratio(latest.tool_selection), "called the expected tools") }}
-    {{ stat("Argument validity", ratio(latest.argument_validity), "used the expected arguments") }}
-    {{ stat("Answer checks", ratio(latest.answer_checks, "not scored"), "numbers, teams and safety") }}
-    {{ stat("Median latency", latency(latest.median_latency_s), cost(latest.cost_per_case_usd) ~ " per case") }}
-  </div>
+  {% endfor %}
+  <p class="meta">Points are the average for each choice. Real points come when a gameweek is finished. One gameweek is mostly luck, so wait for several before you trust the order.</p>
 </section>
 
+<section class="section" aria-labelledby="models-title">
+  <h2 id="models-title">Test questions</h2>
+  <div class="card card-table table-scroll">
+    <table class="scores">
+      <thead><tr><th scope="col">Model</th><th scope="col" class="number">Answer checks</th><th scope="col" class="number">Right tool</th><th scope="col" class="number">Right inputs</th><th scope="col" class="number">Time</th><th scope="col" class="number">Cost per question</th></tr></thead>
+      <tbody>
+        {% for score in page.models %}
+        <tr>
+          <th scope="row">{{ score.name }}</th>
+          <td class="number">{{ percent(score.row.answer_checks) }}</td>
+          <td class="number">{{ percent(score.row.tool_selection) }}</td>
+          <td class="number">{{ percent(score.row.argument_validity) }}</td>
+          <td class="number">{{ latency(score.row.median_latency_s) }}</td>
+          <td class="number">{{ cost(score.row.cost_per_case_usd) }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <p class="meta">Answer checks: the numbers and the teams are right, and the answer is safe. Right tool and right inputs: the model started the correct calculation with the correct values.</p>
+  <p class="meta">Every model answered the same 20 questions on the same version of the agent, {{ page.models[0].row.created_at.strftime("%-d %B %Y") }}. Some models answered them three times. The models that choose plans now are newer, and they have not taken this test yet.</p>
+</section>
+
+<details class="card all-runs">
+  <summary>Show all {{ page.groups|length }} test runs and the failed checks</summary>
 <section class="section" aria-labelledby="runs-title">
   <div class="section-head">
     <h2 id="runs-title">Runs</h2>
-    <p class="meta scroll-hint">Swipe sideways for all 11 columns. The run column stays in place.</p>
+    <p class="meta">New runs: <span class="mono">make eval-baseline</span></p>
   </div>
   <div class="table-frame scrolls">
     <div class="table-scroll">
@@ -117,4 +149,5 @@
   <p class="empty">Every case passed every check.</p>
   {% endif %}
 </section>
+</details>
 {% endblock %}

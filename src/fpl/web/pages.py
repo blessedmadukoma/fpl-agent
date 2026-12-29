@@ -2,26 +2,18 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Literal
 
-from fpl.agent.schemas import PlayerDetails
 from fpl.evals.export import Case, Run
-from fpl.live import Answer, Box
+from fpl.live import TeamView
 from fpl.options import Goal
-from fpl.team_state import TeamState
+from fpl.plans import LiveChoice
+
+Tab = Literal["evals", "history", "team"]
 
 
 @dataclass
 class Ratio:
     passed: int
     total: int
-
-
-@dataclass
-class Shell:
-    active: Literal["evals", "history", "team"]
-    snapshot_gw: int
-    snapshot_created_at: datetime
-    pilot_model: str
-    pilot_temperature: float | None
 
 
 @dataclass
@@ -57,11 +49,37 @@ class FailedCheck:
 
 
 @dataclass
+class LiveScore:
+    """How the choices of one model did in real gameweeks, for one goal."""
+
+    name: str
+    choices: int
+    finished: int
+    expected: float
+    actual: float | None
+    against_projection: float | None
+
+
+@dataclass
+class ModelScore:
+    name: str
+    row: RunRow
+
+
+@dataclass
 class EvalsPage:
-    shell: Shell
+    live: dict[Goal, list[LiveScore]]
+    models: list[ModelScore]
     latest: RunRow
     groups: list[RunGroup]
     failed_checks: list[FailedCheck]
+    active: Tab = "evals"
+
+
+@dataclass
+class LivePage:
+    choices: list[LiveChoice]
+    active: Tab = "history"
 
 
 @dataclass
@@ -77,7 +95,6 @@ class HistoryRow:
 
 @dataclass
 class HistoryPage:
-    shell: Shell
     q: str
     run: str
     status: str
@@ -88,6 +105,7 @@ class HistoryPage:
     run_options: list[str]
     tool_options: list[str]
     rows: list[HistoryRow]
+    active: Tab = "history"
 
     @property
     def page_count(self) -> int:
@@ -96,26 +114,19 @@ class HistoryPage:
 
 @dataclass
 class AnswerPage:
-    shell: Shell
     run: Run
     case: Case
+    active: Tab = "history"
 
 
 @dataclass
 class TeamPage:
-    shell: Shell
     team_id: str = ""
-    box: Box = "squad"
     goal: Goal = "season"
-    team: TeamState | None = None
-    answer: Answer | None = None
+    view: TeamView | None = None
+    loading: bool = False
     failed_models: list[str] = field(default_factory=list)
     ask_error: str = ""
     knows_passcode: bool = False
     error: str = ""
-
-    def player(self, element_id: int) -> PlayerDetails:
-        return next(player for player in self.answer.players if player.element_id == element_id)
-
-    def players(self, element_ids: list[int]) -> list[PlayerDetails]:
-        return [self.player(element_id) for element_id in element_ids]
+    active: Tab = "team"

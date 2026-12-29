@@ -1,4 +1,4 @@
-{% from "macros.html" import status_badge, tools, history_url %}
+{% from "macros.html" import status_badge, tools, tests_url %}
 {% if not full_page %}
 <p class="count" id="history-count" hx-swap-oob="true">{{ "{:,}".format(page.total) }} questions</p>
 {% endif %}
@@ -39,7 +39,7 @@
     <p>{% if page.total %}Showing {{ first }}–{{ last }} of {{ "{:,}".format(page.total) }}{% else %}No results{% endif %}</p>
     {% for label, number, enabled in [("Previous", page.page - 1, page.page > 1), ("Next", page.page + 1, page.page < page.page_count)] %}
     {% if enabled %}
-    <a class="button" href="{{ history_url(page, number) }}" hx-get="{{ history_url(page, number) }}" hx-target="#results" hx-swap="outerHTML" hx-push-url="true">{{ label }}</a>
+    <a class="button" href="{{ tests_url(page, number) }}" hx-get="{{ tests_url(page, number) }}" hx-target="#results" hx-swap="outerHTML" hx-push-url="true">{{ label }}</a>
     {% else %}
     <span class="button" aria-disabled="true">{{ label }}</span>
     {% endif %}

@@ -31,6 +31,29 @@
 {% if names %}{{ names[0] }}{% if names|length > 1 %} +{{ names|length - 1 }}{% endif %}{% else %}<span class="none">no tool call</span>{% endif %}
 {%- endmacro %}
 
-{% macro history_url(page, number) -%}
-/history?{{ {"q": page.q, "run": page.run, "status": page.status, "tool": page.tool, "page": number}|dictsort|selectattr("1")|list|urlencode }}
+{% macro tests_url(page, number) -%}
+/history/tests?{{ {"q": page.q, "run": page.run, "status": page.status, "tool": page.tool, "page": number}|dictsort|selectattr("1")|list|urlencode }}
+{%- endmacro %}
+
+{% macro local_time(moment) -%}
+<time datetime="{{ moment.strftime("%Y-%m-%dT%H:%M:%SZ") }}">{{ moment.strftime("%-d %b, %H:%M") }} UTC</time>
+{%- endmacro %}
+
+{% macro chip_name(chip) -%}
+{{ {"3xc": "Triple Captain", "bboost": "Bench Boost", "freehit": "Free Hit", "wildcard": "Wildcard"}[chip] }}
+{%- endmacro %}
+
+{% macro action(plan) -%}
+{% if plan.chip == "freehit" %}Play your Free Hit
+{%- elif plan.chip %}Play your {{ chip_name(plan.chip) }}{% if plan.buys %} and make {{ plan.buys|length }} transfer{{ "s" if plan.buys|length > 1 }}{% endif %}
+{%- elif plan.buys|length == 1 %}Sell {{ plan.sells[0] }}, buy {{ plan.buys[0] }}
+{%- elif plan.buys %}Make {{ plan.buys|length }} transfers
+{%- else %}Make no transfer{% endif %}, captain {{ plan.player(plan.captain).name }}
+{%- endmacro %}
+
+{% macro goal_tabs(selected, season_label, week_label) -%}
+<div class="tabs" role="group" aria-label="Goal">
+  <button type="button" data-goal-tab="season" aria-pressed="{{ "true" if selected == "season" else "false" }}">{{ season_label }}</button>
+  <button type="button" data-goal-tab="week" aria-pressed="{{ "true" if selected == "week" else "false" }}">{{ week_label }}</button>
+</div>
 {%- endmacro %}

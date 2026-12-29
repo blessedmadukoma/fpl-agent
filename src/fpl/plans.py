@@ -5,8 +5,10 @@ Scores do not include automatic substitutions. They compare decisions, so they d
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from typing import get_args
 
 import duckdb
 import pandas as pd
@@ -24,6 +26,7 @@ class SavedPlan:
     chosen_by: str
     plan: GameweekPlan
     actual_points: int | None = None
+    saved_at: datetime | None = None
 
 
 @dataclass
@@ -33,9 +36,30 @@ class SavedGameweek:
     plans: list[SavedPlan]
 
 
+@dataclass
+class PlanGroup:
+    """One plan and everyone who chose it."""
+
+    plan: GameweekPlan
+    choices: list[SavedPlan]
+    actual_points: int | None
+
+
+@dataclass
+class LiveChoice:
+    """A choice for a real gameweek. It does not say whose team it was for."""
+
+    gw: int
+    finished: bool
+    goal: Goal
+    saved: SavedPlan
+    projection_points: int | None
+
+
 def save_options(con: duckdb.DuckDBPyConnection, entry_id: int, options: GameweekOptions) -> None:
     """Replace the plans of this gameweek. The choices of the language models stay."""
-    best_now = options.best_now.model_copy(update={"reason": f"The most expected points in GW{options.gw}."})
+    best_now = options.best_now.model_copy(update={"reason": (
+        f"The most expected points in GW{options.gw}. This goal ignores what chips and transfers are worth later.")})
     _save(con, "option", entry_id, options, [
         *((NOT_CHOSEN, plan.model_copy(update={"reason": ""})) for plan in options.plans),
         (_signature(PROJECTION_MODEL, "season"), options.plans[options.model_choice]),
@@ -75,7 +99,7 @@ def saved_gameweeks(con: duckdb.DuckDBPyConnection, entry_id: int, season: str, 
     if not table_exists(con, "saved_plans"):
         return []
     rows = query(con, """
-        select p.gw, p.chosen_by, p.plan, e.finished
+        select p.gw, p.chosen_by, p.plan, p.saved_at, e.finished
         from saved_plans p join events e on e.season = p.season and e.gw = p.gw
         where p.entry_id = ? and p.season = ?
         order by p.gw desc, p.chosen_by = '', p.kind desc, p.chosen_by""", [entry_id, season])
@@ -85,15 +109,45 @@ def saved_gameweeks(con: duckdb.DuckDBPyConnection, entry_id: int, season: str, 
         finished = bool(group.finished.iloc[0])
         stats = query(con, "select element, total_points, minutes from player_gw where season = ? and gw = ?",
                       [season, gw]).set_index("element") if finished else None
-        saved = [(row.chosen_by.removesuffix(WEEK_GOAL), GameweekPlan.model_validate_json(row.plan))
-                 for row in group.itertuples()
+        plans = [_saved_plan(row, stats) for row in group.itertuples()
                  if row.chosen_by == NOT_CHOSEN or row.chosen_by.endswith(WEEK_GOAL) == (goal == "week")]
-        saved.sort(key=lambda row: (row[0] == NOT_CHOSEN, 0 if row[0] else -row[1].expected_points))
-        chosen = {_key(plan) for chosen_by, plan in saved if chosen_by}
-        gameweeks.append(SavedGameweek(int(gw), finished, [
-            SavedPlan(chosen_by, plan, None if stats is None else actual_points(plan, stats))
-            for chosen_by, plan in saved if chosen_by or _key(plan) not in chosen]))
+        plans.sort(key=lambda saved: (saved.chosen_by == NOT_CHOSEN, saved.chosen_by != PROJECTION_MODEL))
+        gameweeks.append(SavedGameweek(int(gw), finished, plans))
     return gameweeks
+
+
+def _saved_plan(row, stats: pd.DataFrame | None) -> SavedPlan:
+    plan = GameweekPlan.model_validate_json(row.plan)
+    return SavedPlan(row.chosen_by.removesuffix(WEEK_GOAL), plan,
+                     None if stats is None else actual_points(plan, stats), row.saved_at.tz_convert("UTC").to_pydatetime())
+
+
+def group_plans(plans: Iterable[SavedPlan]) -> list[PlanGroup]:
+    """Put equal plans together: the plan of the projection model first, then the most chosen ones."""
+    groups = {}
+    for saved in plans:
+        group = groups.setdefault(_key(saved.plan), PlanGroup(saved.plan, [], saved.actual_points))
+        if saved.chosen_by:
+            group.choices.append(saved)
+    return sorted(groups.values(), key=lambda group: (
+        all(saved.chosen_by != PROJECTION_MODEL for saved in group.choices),
+        -len(group.choices), -group.plan.expected_points))
+
+
+def live_choices(con: duckdb.DuckDBPyConnection, season: str) -> list[LiveChoice]:
+    """Every choice for every team, newest gameweek first."""
+    if not table_exists(con, "saved_plans"):
+        return []
+    teams = query(con, "select distinct entry_id from saved_plans where season = ? order by entry_id", [season])
+    choices = []
+    for entry_id in teams.entry_id:
+        for goal in get_args(Goal):
+            for week in saved_gameweeks(con, int(entry_id), season, goal):
+                chosen = [saved for saved in week.plans if saved.chosen_by]
+                projection = next(saved for saved in chosen if saved.chosen_by == PROJECTION_MODEL)
+                choices += [LiveChoice(week.gw, week.finished, goal, saved, projection.actual_points)
+                            for saved in chosen]
+    return sorted(choices, key=lambda choice: -choice.gw)
 
 
 def actual_points(plan: GameweekPlan, stats: pd.DataFrame) -> int:

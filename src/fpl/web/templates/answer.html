@@ -12,13 +12,11 @@
   "safety_validity": ("Safety", "failed: "),
 } %}
 {% set run, case = page.run, page.case %}
-<div class="page-header">
-  <div>
-    <a class="back" href="/history">← History</a>
-    <h1>Answer</h1>
-    <p class="lead">Asked during eval run {{ run.run_id }} · case {{ case.case_id }} · snapshot GW{{ run.target_gw }}</p>
-  </div>
-</div>
+<header class="page-head">
+  <a class="back" href="/history/tests">← Test questions</a>
+  <h1>Answer</h1>
+  <p class="lead">Asked during eval run {{ run.run_id }} · case {{ case.case_id }} · snapshot GW{{ run.target_gw }}</p>
+</header>
 
 <section class="card question-card" aria-labelledby="question-title">
   <h2 class="card-label" id="question-title">Question</h2>

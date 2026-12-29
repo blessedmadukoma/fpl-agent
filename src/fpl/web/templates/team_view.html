@@ -1,0 +1,193 @@
+{% from "macros.html" import action, badge, chip_name, goal_tabs, local_time -%}
+{% set view = page.view -%}
+
+{% macro money(tenths) %}£{{ "%.1f"|format(tenths / 10) }}m{% endmacro %}
+
+{% macro role(player, plan) %}{% if player.element_id == plan.captain %} (C){% elif player.element_id == plan.vice_captain %} (V){% endif %}{% endmacro %}
+
+{% macro shirt(player, plan) %}
+<li class="shirt kit-{{ "GKP" if player.position == "GKP" else player.club }}"{% if player.news %} title="{{ player.news }}"{% endif %}>
+  <span class="shirt-icon"><svg width="44" height="40" aria-hidden="true"><use href="#shirt"/></svg>
+    {%- if player.element_id == plan.captain %}<span class="armband" title="Captain">C</span>{% elif player.element_id == plan.vice_captain %}<span class="armband armband-vice" title="Vice-captain">V</span>{% endif %}
+    {%- if player.news %}<span class="doubt" title="{{ player.news }}">!</span>{% endif %}</span>
+  <span class="shirt-name">{{ player.name }}</span>
+  <span class="shirt-note">{% if player.fixture %}{{ player.fixture }} · {% endif %}{{ "%.1f"|format(player.expected_points) }}</span>
+</li>
+{% endmacro %}
+
+{% macro lineup(plan) %}
+<div class="pitch">
+  {% for position in ["GKP", "DEF", "MID", "FWD"] %}
+  <ul class="pitch-row">{% for player in plan.xi if player.position == position %}{{ shirt(player, plan) }}{% endfor %}</ul>
+  {% endfor %}
+  <ul class="pitch-row pitch-bench" aria-label="Bench, in order">{% for player in plan.bench %}{{ shirt(player, plan) }}{% endfor %}</ul>
+</div>
+<table class="lineup-list">
+  <thead><tr><th scope="col">Player</th><th scope="col">Match</th><th scope="col" class="number">Expected</th></tr></thead>
+  <tbody>
+    {% for player in plan.xi + plan.bench %}
+    {% if loop.index0 == plan.xi|length %}<tr class="bench-title"><th scope="rowgroup" colspan="3">Bench, in order</th></tr>{% endif %}
+    <tr><th scope="row">{{ player.name }}{{ role(player, plan) }} <span class="club">{{ player.club }} · {{ player.position }}</span>{% if player.news %} {{ badge("warning", player.news) }}{% endif %}</th><td>{{ player.fixture or "–" }}</td><td class="number">{{ "%.1f"|format(player.expected_points) }}</td></tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% endmacro %}
+
+{% macro plan_details(plan, choices) %}
+<dl class="facts">
+  <div><dt>Captain</dt><dd>{{ plan.player(plan.captain).name }} <span class="quiet">vice {{ plan.player(plan.vice_captain).name }}</span></dd></div>
+  <div><dt>Transfers</dt><dd>
+    {%- if plan.chip == "freehit" %}<span class="quiet">A new squad for this gameweek only. Your own squad comes back after it.</span>
+    {%- elif plan.buys %}<span class="moves"><span class="quiet">Sell</span> {{ plan.sells|join(", ") }}</span><span class="moves"><span class="quiet">Buy</span> {{ plan.buys|join(", ") }}</span>
+    {%- else %}None{% endif %}</dd></div>
+  {% if plan.chip or plan.chips_kept %}<div><dt>Chip</dt><dd>{% if plan.chip %}Play {{ chip_name(plan.chip) }}{% else %}None{% endif %}{% if plan.chips_kept %} <span class="quiet">keep {{ plan.chips_kept|join(", ") }}</span>{% endif %}</dd></div>{% endif %}
+</dl>
+{% for saved in choices if saved.plan.reason %}
+<div class="reason"><p class="reason-by">Why {{ saved.chosen_by }} chose it</p><p>{{ saved.plan.reason }}</p></div>
+{% endfor %}
+{% endmacro %}
+
+{% macro ask_form(goal) %}
+{% set names = view.models_to_ask[goal] %}
+{% set link = "/team/models?" ~ {"id": page.team_id, "goal": goal}|urlencode %}
+<form class="card ask" action="{{ link }}" method="post" hx-post="{{ link }}" hx-target="#team" hx-swap="outerHTML" hx-disabled-elt="find button">
+  <h3>Ask the AI models</h3>
+  <p class="meta">{{ names|join(", ") }}: each one chooses a plan and says why. This is the only button that uses AI. It costs money, so it needs a passcode and works once a day for each goal.</p>
+  <div class="team-entry">
+    {% if not page.knows_passcode %}
+    <label class="visually-hidden" for="passcode-{{ goal }}">Passcode</label>
+    <input id="passcode-{{ goal }}" type="password" name="passcode" placeholder="Passcode" autocomplete="current-password" required>
+    {% endif %}
+    <button class="button button-primary" type="submit"><span class="spinner" aria-hidden="true"></span><span class="when-ready">Ask {{ names|length }} model{{ "s" if names|length > 1 }}</span><span class="when-busy">Asking. This takes up to 2 minutes.</span></button>
+  </div>
+</form>
+{% endmacro %}
+
+{% macro results(goal) %}
+{% set finished = view.gameweeks[goal]|selectattr("finished")|list %}
+{% if finished %}
+{% set names = finished|map(attribute="plans")|sum(start=[])|map(attribute="chosen_by")|select|unique|list %}
+<section class="card">
+  <h2>What each choice scored</h2>
+  <div class="table-scroll">
+    <table class="real-points">
+      <thead><tr><th scope="col">Gameweek</th><th scope="col" class="number">Your team</th>{% for name in names %}<th scope="col" class="number">{{ name }}</th>{% endfor %}</tr></thead>
+      <tbody>
+        {% for week in finished %}
+        <tr><th scope="row">GW{{ week.gw }}</th><td class="number"><strong>{{ view.own_results[week.gw].points }}</strong></td>
+          {%- for name in names %}<td class="number">{{ (week.plans|selectattr("chosen_by", "equalto", name)|map(attribute="actual_points")|list or ["–"])[0] }}</td>{% endfor %}</tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <p class="meta">Your team shows the official FPL points after transfer costs. The other columns do not include automatic substitutions.</p>
+</section>
+{% endif %}
+{% endmacro %}
+
+<div class="team" id="team"{% if view %} data-team-id="{{ view.entry_id }}"{% endif %}>
+{% if page.error %}
+<p class="notice" role="alert">{{ page.error }}</p>
+{% elif page.loading %}
+<section class="card loading" role="status" hx-get="/team/view?{{ {"id": page.team_id, "goal": page.goal}|urlencode }}" hx-trigger="load" hx-target="#team" hx-swap="outerHTML">
+  <span class="spinner" aria-hidden="true"></span>
+  <div>
+    <h2>Reading team {{ page.team_id }}</h2>
+    <p>This is the first visit of this team. The page gets the squad from FPL and compares the best plans for it. It takes about 20 seconds, once.</p>
+    <p class="meta">After this, the page opens at once. No AI model is used.</p>
+  </div>
+</section>
+{% elif view %}
+<svg class="visually-hidden" aria-hidden="true"><symbol id="shirt" viewBox="0 0 44 40"><path class="sleeve" d="M13 3 2 11l5 10 6-3.5ZM31 3l11 8-5 10-6-3.5Z"/><path class="body" d="M13 3h4c1.4 3 8.6 3 10 0h4v34a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 13 37Z"/></symbol></svg>
+
+<header class="team-head">
+  <h1>{{ view.team_name }}</h1>
+  <p class="meta">Gameweek {{ view.gw }} · {% if view.locked %}locked{% else %}deadline {{ local_time(view.deadline) }}{% endif %} · updated {{ local_time(view.as_of) }}</p>
+</header>
+
+{{ goal_tabs(page.goal, "Best for the season", "Best for GW" ~ view.gw ~ " only") }}
+
+{% if page.failed_models %}<p class="notice" role="alert">No usable answer from {{ page.failed_models|join(" and ") }}. Try again later.</p>{% endif %}
+{% if page.ask_error %}<p class="notice" role="alert">{{ page.ask_error }}</p>{% endif %}
+
+{% for goal in ["season", "week"] %}
+{% set week = view.gameweeks[goal]|selectattr("gw", "equalto", view.gw)|first %}
+<div class="goal" data-goal="{{ goal }}"{% if goal != page.goal %} hidden{% endif %}>
+  {% if not week %}
+  <p class="notice">GW{{ view.gw }} has started, so its plans are closed. The plan for the next gameweek comes when the last match is finished.</p>
+  {% else %}
+  {% set groups = week.plans|group_plans %}
+  {% set best = groups[0] %}
+  <section class="verdict">
+    <div>
+      <p class="verdict-label">{% if view.locked %}The plan before the deadline{% else %}Do this for GW{{ view.gw }}{% endif %}</p>
+      <h2>{{ action(best.plan) }}</h2>
+      {% for saved in best.choices[:1] %}<p>{{ saved.plan.reason }}</p>{% endfor %}
+    </div>
+    <p class="verdict-points"><strong>{{ "%.0f"|format(best.plan.expected_points) }}</strong> expected points</p>
+  </section>
+
+  <div class="board">
+    <div class="choices">
+      <h2>Compare the plans</h2>
+      <div class="options" role="group" aria-label="Plans">
+        {% for group in groups %}
+        <button class="option" type="button" data-show="{{ goal }}-{{ loop.index }}" aria-pressed="{{ "true" if loop.first else "false" }}">
+          <span class="option-title">{{ group.plan.title }}</span>
+          <span class="option-points">{{ "%.1f"|format(group.plan.expected_points) }}</span>
+          <span class="option-by">{% if group.choices %}Chosen by {{ group.choices|map(attribute="chosen_by")|join(", ") }}{% else %}Not chosen{% endif %}</span>
+        </button>
+        {% endfor %}
+      </div>
+      {% for group in groups %}
+      <div class="plan-details" data-panel="{{ goal }}-{{ loop.index }}"{% if not loop.first %} hidden{% endif %}>{{ plan_details(group.plan, group.choices[1:] if loop.first else group.choices) }}</div>
+      {% endfor %}
+    </div>
+
+    <div class="field">
+      <div class="field-head">
+        <h2>Line-up</h2>
+        <div class="tabs tabs-small" role="group" aria-label="Show the line-up as">
+          <button type="button" data-lineup="pitch" aria-pressed="true">Pitch</button>
+          <button type="button" data-lineup="list" aria-pressed="false">List</button>
+        </div>
+      </div>
+      {% for group in groups %}
+      <div data-panel="{{ goal }}-{{ loop.index }}"{% if not loop.first %} hidden{% endif %}>{{ lineup(group.plan) }}</div>
+      {% endfor %}
+    </div>
+  </div>
+  {% if view.models_to_ask[goal] and not view.locked %}{{ ask_form(goal) }}{% endif %}
+  {% endif %}
+  {{ results(goal) }}
+</div>
+{% endfor %}
+
+<section class="card">
+  <h2>Your squad</h2>
+  <dl class="squad-facts">
+    <div><dt>In the bank</dt><dd>{{ money(view.bank_in_tenths) }}</dd></div>
+    <div><dt>Free transfers</dt><dd>{{ view.free_transfers }}</dd></div>
+    {% for chip in view.chips %}
+    <div><dt>{{ chip.name }}</dt><dd>{% if chip.gain_now is none %}Yours{% else %}+{{ "%.1f"|format(chip.gain_now) }} now{% endif %}</dd>
+      <dd class="meta">{% if chip.best_gw and chip.best_gw != view.gw %}+{{ "%.1f"|format(chip.best_gain) }} in GW{{ chip.best_gw }}. {% endif %}{% if chip.gain_now is none and chip.chip == "wildcard" %}This page does not judge when to use it. {% endif %}Expires after GW{{ chip.expires_gw }}.</dd></div>
+    {% endfor %}
+  </dl>
+  <details>
+    <summary>Show the 15 players and what they sell for</summary>
+    <table class="squad">
+      <thead><tr><th scope="col">Player</th><th scope="col">Position</th><th scope="col" class="number">Sells for</th></tr></thead>
+      <tbody>
+        {% for position in ["GKP", "DEF", "MID", "FWD"] %}
+        {% for player in view.squad if player.position == position %}
+        <tr><th scope="row">{{ player.player_name }} <span class="club">{{ player.club }}</span>{% if player.status != "a" %} {{ badge("warning", player.news or "Not available") }}{% endif %}</th><td>{{ player.position }}</td><td class="number">{{ money(player.selling_price) }}</td></tr>
+        {% endfor %}
+        {% endfor %}
+      </tbody>
+    </table>
+  </details>
+</section>
+
+<p class="meta">Expected points are estimates from FPL data and bookmaker odds. FPL shows a squad only after a deadline, so this is your GW{{ view.based_on_gw }} squad plus the transfers that FPL has published. Check the injury news before you act.</p>
+{% endif %}
+</div>

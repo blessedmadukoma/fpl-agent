@@ -4,6 +4,8 @@ from fastapi.templating import Jinja2Templates
 from markdown_it import MarkdownIt
 from markupsafe import Markup
 
+from fpl.plans import group_plans
+
 WEB_DIR = Path(__file__).parent
 STATIC_DIR = WEB_DIR / "static"
 
@@ -16,4 +18,5 @@ def markdown(text: str) -> Markup:
 
 templates = Jinja2Templates(directory=WEB_DIR / "templates")
 templates.env.filters["markdown"] = markdown
+templates.env.filters["group_plans"] = group_plans
 templates.env.policies["json.dumps_kwargs"] = {"ensure_ascii": False}

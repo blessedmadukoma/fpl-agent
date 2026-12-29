@@ -5,9 +5,10 @@ import re
 import statistics
 import threading
 import time
+from collections.abc import Callable
 from contextlib import asynccontextmanager
-from datetime import datetime
 from pathlib import Path
+from typing import get_args
 from urllib.parse import parse_qs
 
 from fastapi import FastAPI, HTTPException, Request
@@ -19,18 +20,21 @@ from prometheus_client import Histogram, start_http_server
 from fpl.config import load_settings
 from fpl.evals.export import EXPORT_DIR, RunExport
 from fpl.fplapi import FplUnavailable
-from fpl.live import Box, LiveError, LiveTeams
+from fpl.live import LiveError, LiveTeams, TeamView
 from fpl.options import Goal
+from fpl.plans import PROJECTION_MODEL, LiveChoice
 from fpl.web.pages import (
     AnswerPage,
     EvalsPage,
     FailedCheck,
     HistoryPage,
     HistoryRow,
+    LivePage,
+    LiveScore,
+    ModelScore,
     Ratio,
     RunGroup,
     RunRow,
-    Shell,
     TeamPage,
 )
 from fpl.web.templating import STATIC_DIR, templates
@@ -55,12 +59,18 @@ RUN_IDS = [export.run.run_id for export in sorted(
 TOOLS = sorted({call.name for _, case in CASES.values()
                for call in case.tool_calls})
 PAGE_SIZE = 10
+CHOICES_SHOWN = 60
+MODEL_NAMES = {
+    "deepseek-v4.1-flash:cloud": "DeepSeek V4.1 Flash", "gemma4:12b": "Gemma 4 12B (on a laptop)",
+    "gemma4:cloud": "Gemma 4", "glm-5.3:cloud": "GLM 5.3", "gpt-oss:120b-cloud": "GPT-OSS 120B",
+    "kimi-k3:cloud": "Kimi K3", "minimax-m3.1-flash:cloud": "MiniMax M3.1 Flash",
+}
 CHECK_LABELS = {"tool_selection": "tool", "argument_validity": "arguments", "numbers_validity": "numbers",
                 "teams_validity": "teams", "safety_validity": "safety"}
 ANSWER_CHECKS = ("numbers_validity", "teams_validity", "safety_validity")
 
 TEAM_ANSWER_SECONDS = Histogram(
-    "fpl_team_answer_seconds", "Time to answer the team page", ["box", "result"],
+    "fpl_team_answer_seconds", "Time to answer the team page", ["action", "result"],
     buckets=(0.1, 1, 5, 10, 20, 40, 80, 160))
 TEAM_ID = re.compile(r"\s*(?:\S*/entry/)?(\d{1,8})(?:/\S*)?\s*")
 
@@ -68,7 +78,7 @@ TEAM_ID = re.compile(r"\s*(?:\S*/entry/)?(\d{1,8})(?:/\S*)?\s*")
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     app.state.live = LiveTeams(load_settings())
-    threading.Thread(target=app.state.live.warm_up, daemon=True).start()
+    threading.Thread(target=app.state.live.run, daemon=True).start()
     if metrics_port := os.getenv("METRICS_PORT"):
         start_http_server(int(metrics_port))
     yield
@@ -88,13 +98,6 @@ async def add_security_headers(request: Request, call_next):
 
 def wants_fragment(request: Request) -> bool:
     return "HX-Request" in request.headers and "HX-History-Restore-Request" not in request.headers
-
-
-def shell(active: str) -> Shell:
-    run = LATEST.run
-    created_at = datetime.strptime(run.snapshot_id[:15], "%Y%m%d_%H%M%S")
-    return Shell(active=active, snapshot_gw=run.target_gw, snapshot_created_at=created_at,
-                 pilot_model=run.model, pilot_temperature=run.temperature)
 
 
 @app.api_route("/", methods=READ_METHODS)
@@ -138,12 +141,18 @@ def answer(request: Request, run_id: str, case_id: str):
     if (run_id, case_id) not in CASES:
         raise HTTPException(status_code=404)
     run, case = CASES[run_id, case_id]
-    page = AnswerPage(shell=shell("history"), run=run, case=case)
+    page = AnswerPage(run=run, case=case)
     return templates.TemplateResponse(request, "answer.html", {"page": page})
 
 
 @app.api_route("/history", methods=READ_METHODS)
-def history(request: Request, q: str = "", run: str = "", status: str = "", tool: str = "", page: int = 1):
+def history(request: Request):
+    page = LivePage(choices=request.app.state.live.choices[:CHOICES_SHOWN])
+    return templates.TemplateResponse(request, "history.html", {"page": page})
+
+
+@app.api_route("/history/tests", methods=READ_METHODS)
+def test_questions(request: Request, q: str = "", run: str = "", status: str = "", tool: str = "", page: int = 1):
     rows = []
     for case_run, case in CASES.values():
         tools = list(dict.fromkeys(call.name for call in case.tool_calls))
@@ -159,12 +168,12 @@ def history(request: Request, q: str = "", run: str = "", status: str = "", tool
     page_count = max(1, math.ceil(len(rows) / PAGE_SIZE))
     page = min(max(page, 1), page_count)
     history_page = HistoryPage(
-        shell=shell("history"), q=q, run=run, status=status, tool=tool, page=page, page_size=PAGE_SIZE,
+        q=q, run=run, status=status, tool=tool, page=page, page_size=PAGE_SIZE,
         total=len(rows), run_options=RUN_IDS, tool_options=TOOLS,
         rows=rows[(page - 1) * PAGE_SIZE:page * PAGE_SIZE],
     )
 
-    template = "history_results.html" if wants_fragment(request) else "history.html"
+    template = "tests_results.html" if wants_fragment(request) else "tests.html"
     response = templates.TemplateResponse(
         request, template, {"page": history_page})
     response.headers["Vary"] = "HX-Request"
@@ -172,11 +181,21 @@ def history(request: Request, q: str = "", run: str = "", status: str = "", tool
 
 
 @app.api_route("/team", methods=READ_METHODS)
-def team(request: Request, id: str = "", box: Box = "squad", goal: Goal = "season"):
-    page = TeamPage(shell=shell("team"), team_id=id, box=box, goal=goal)
-    if id:
-        fill_team_page(page, request.app.state.live)
-    return team_response(request, page)
+def team(request: Request, id: str = "", goal: Goal = "season"):
+    """Show a prepared view at once. A new team gets a page that asks for its calculation."""
+    page = TeamPage(team_id=id, goal=goal)
+    if id and (entry_id := read_team_id(page)) is not None:
+        page.view = request.app.state.live.ready_view(entry_id)
+        page.loading = page.view is None
+    return team_response(request, page, "team.html")
+
+
+@app.api_route("/team/view", methods=READ_METHODS)
+def team_view(request: Request, id: str = "", goal: Goal = "season"):
+    """The part of the page that needs a calculation on the first visit of a team."""
+    page = TeamPage(team_id=id, goal=goal)
+    fill_team_page(page, "open", request.app.state.live.view)
+    return team_response(request, page, "team_view.html")
 
 
 @app.post("/team/models")
@@ -185,36 +204,47 @@ async def ask_models(request: Request, id: str = "", goal: Goal = "season"):
     form = parse_qs((await read_body(request, MAX_FORM_BYTES)).decode(errors="replace"))
     passcode = form.get("passcode", [request.cookies.get(PASSCODE_COOKIE, "")])[0].strip()
     live = request.app.state.live
-    page = TeamPage(shell=shell("team"), team_id=id, box="plans", goal=goal)
-    await run_in_threadpool(fill_team_page, page, live, passcode)
+    page = TeamPage(team_id=id, goal=goal)
 
-    response = team_response(request, page)
+    def ask(entry_id: int) -> TeamView:
+        """A refused question must not hide the saved plans, so its reason goes into the page."""
+        try:
+            page.failed_models = live.ask_models(entry_id, passcode, goal)
+        except LiveError as error:
+            page.ask_error = str(error)
+        return live.view(entry_id)
+
+    await run_in_threadpool(fill_team_page, page, "ask", ask)
+    template = "team_view.html" if wants_fragment(request) else "team.html"
+    response = team_response(request, page, template)
     if live.may_ask(passcode):
         response.set_cookie(PASSCODE_COOKIE, passcode, max_age=PASSCODE_COOKIE_S, path="/team",
                             secure=True, httponly=True, samesite="strict")
     return response
 
 
-def team_response(request: Request, page: TeamPage) -> Response:
+def team_response(request: Request, page: TeamPage, template: str) -> Response:
     page.knows_passcode = request.app.state.live.may_ask(request.cookies.get(PASSCODE_COOKIE, ""))
-    template = "team_result.html" if wants_fragment(request) else "team.html"
-    response = templates.TemplateResponse(request, template, {"page": page})
-    response.headers["Vary"] = "HX-Request"
-    return response
+    return templates.TemplateResponse(request, template, {"page": page})
 
 
-def fill_team_page(page: TeamPage, live: LiveTeams, passcode: str | None = None) -> None:
+def read_team_id(page: TeamPage) -> int | None:
     match = TEAM_ID.fullmatch(page.team_id)
     if match is None:
         page.error = "Enter the number of your team, or paste the link to your Points page."
-        return
+        return None
     page.team_id = match[1]
+    return int(match[1])
+
+
+def fill_team_page(page: TeamPage, action: str, load: Callable[[int], TeamView]) -> None:
+    entry_id = read_team_id(page)
+    if entry_id is None:
+        return
     started_at = time.perf_counter()
     result = "failed"
     try:
-        if passcode is not None:
-            page.failed_models = ask_the_models(page, live, int(match[1]), passcode)
-        page.team, page.answer = live.answer(int(match[1]), page.box, page.goal)
+        page.view = load(entry_id)
         result = "answered"
     except LiveError as error:
         page.error = str(error)
@@ -223,16 +253,7 @@ def fill_team_page(page: TeamPage, live: LiveTeams, passcode: str | None = None)
         page.error = "FPL does not answer at the moment. It is often down for updates around a deadline."
         result = "fpl_down"
     finally:
-        TEAM_ANSWER_SECONDS.labels(page.box, result).observe(time.perf_counter() - started_at)
-
-
-def ask_the_models(page: TeamPage, live: LiveTeams, entry_id: int, passcode: str) -> list[str]:
-    """A refused question must not hide the saved plans, so its reason goes into the page."""
-    try:
-        return live.ask_models(entry_id, passcode, page.goal)
-    except LiveError as error:
-        page.ask_error = str(error)
-        return []
+        TEAM_ANSWER_SECONDS.labels(action, result).observe(time.perf_counter() - started_at)
 
 
 def ratio(results: list[bool]) -> Ratio | None:
@@ -282,6 +303,39 @@ def run_row(run_id: str, exports: list[RunExport]) -> RunRow:
     )
 
 
+def live_scores(choices: list[LiveChoice], goal: Goal) -> list[LiveScore]:
+    """Real points against expected points. The difference uses the same teams and gameweeks for both models."""
+    by_name = {}
+    for choice in choices:
+        if choice.goal == goal:
+            by_name.setdefault(choice.saved.chosen_by, []).append(choice)
+
+    scores = []
+    for name, chosen in by_name.items():
+        finished = [choice for choice in chosen if choice.finished]
+        scores.append(LiveScore(
+            name=name, choices=len(chosen), finished=len(finished),
+            expected=statistics.mean(choice.saved.plan.expected_points for choice in finished or chosen),
+            actual=statistics.mean(choice.saved.actual_points for choice in finished) if finished else None,
+            against_projection=statistics.mean(
+                choice.saved.actual_points - choice.projection_points for choice in finished) if finished else None))
+    scores.sort(key=lambda score: (score.name != PROJECTION_MODEL, -(score.against_projection or 0), score.name))
+    return scores
+
+
+def compare_models() -> list[ModelScore]:
+    """Every model on the same version of the agent: the newest version that several models were tested on."""
+    full_runs = [export for export in EXPORTS if len(export.cases) == 20 and export.run.temperature == 0]
+    by_commit = {}
+    for export in full_runs:
+        by_commit.setdefault(export.run.commit, {}).setdefault(export.run.model, []).append(export)
+    compared = max((models for models in by_commit.values() if len(models) > 1),
+                   key=lambda models: max(export.run.created_at for exports in models.values() for export in exports))
+    scores = [ModelScore(MODEL_NAMES.get(model, model), run_row(model, exports)) for model, exports in compared.items()]
+    scores.sort(key=lambda score: -(score.row.answer_checks.passed / score.row.answer_checks.total))
+    return scores
+
+
 @app.api_route("/evals", methods=READ_METHODS)
 def evals(request: Request):
     exports_by_group = {}
@@ -307,6 +361,7 @@ def evals(request: Request):
                     item for name in failed for item in case.checks[name].detail),
             ))
 
-    page = EvalsPage(shell=shell("evals"), latest=run_row(LATEST.run.run_id, [LATEST]),
-                     groups=groups, failed_checks=failed_checks)
+    choices = request.app.state.live.choices
+    page = EvalsPage(live={goal: live_scores(choices, goal) for goal in get_args(Goal)}, models=compare_models(),
+                     latest=run_row(LATEST.run.run_id, [LATEST]), groups=groups, failed_checks=failed_checks)
     return templates.TemplateResponse(request, "evals.html", {"page": page})

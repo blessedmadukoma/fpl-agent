@@ -4,23 +4,30 @@
 - Date: 2026-12-29
 - Source: the change that added the team page
 - Changed on 2026-12-29: models can choose between the plans, behind a passcode (see "Plans and results").
+- Changed on 2026-12-29: one page with one answer replaces the four boxes, and a click never starts a calculation (see "One prepared view").
 - Changes: ADR-0001. The image now also holds the FPL calculations.
 
 ## Context
 
-Friends need a way to use the FPL agent before GW20. They know their team ID, but they have no terminal and no model key. Three fixed questions cover the first version: the squad, the transfers with the captain, and the chips.
+Friends need a way to use the FPL agent before GW20. They know their team ID, but they have no terminal and no model key. They have one question: what to do this gameweek.
+
+The first version had four boxes for the squad, the transfers, the chips and the plans. Each box had its own calculation, so "Transfers" could say no transfer while "Plans" said Free Hit. A click also showed a waiting message, and visitors thought that a language model ran.
 
 ## Decision
 
-`/team` takes a public team ID or a Points link and answers one of three fixed questions. It calls the same tools as the agent, directly. No language model reads or writes the answer, so the page has no model cost, no key and no invented numbers.
+`/team` takes a public team ID or a Points link and answers that one question. The projections and the solver make every plan. No language model runs when a page opens, so the page has no model cost and no invented numbers.
 
-`LiveTeams` keeps the data in the memory of one process. One lock guards the refresh and every calculation.
+### One prepared view
+
+`LiveTeams` prepares one `TeamView` for each team. It holds both goals, every plan and every line-up, so the browser switches between them without a request. A background thread loads the FPL data every 30 minutes and prepares the views of the 20 most recent teams again. The views are in the database, so a restart shows the last ones at once.
+
+Only the first visit of a team calculates. `/team` then answers with a message, and the message asks `/team/view` for the calculation. One lock guards the refresh and every calculation, but not the prepared views.
 
 ### Plans and results
 
-The solver builds legal plans for the next GW: no transfer, the best transfers, and each chip that it can value. The projection model marks one, and it follows its own chip schedule, also for the Free Hit. A visitor with the passcode can ask three models on Ollama Cloud to choose one too, for one of two goals: the season or this gameweek only. The page shows only the choices for the goal in view. A model returns a letter, a captain and a reason. The code rejects a plan that is not in the list and a captain who does not start, so a model cannot make an illegal team.
+The solver builds legal plans for the next GW: no transfer, the best transfers, and each chip that it can value. The projection model marks one, and it follows its own chip schedule, also for the Free Hit. A visitor with the passcode can ask three models on Ollama Cloud to choose one too, for one of two goals: the season or this gameweek only. The page shows only the choices for the goal in view, and equal plans appear once with the names of everyone who chose them. A model returns a letter, a captain and a reason. The code rejects a plan that is not in the list and a captain who does not start, so a model cannot make an illegal team.
 
-The page saves the plans and the choices in `saved_plans`. When the GW is finished, it adds the points that each plan scored.
+The page saves the plans and the choices in `saved_plans`. When the GW is finished, it adds the points that each plan scored. `/evals` compares the average points of each model with the projection model for the same teams and gameweeks. `/history` lists the choices. Neither page names a team.
 
 The model key is worth money, so these rules protect it:
 
@@ -33,16 +40,20 @@ The model key is worth money, so these rules protect it:
 
 - `src/fpl/live.py` › `LiveTeams` › `self._lock`
   - DuckDB allows one writer. One calculation at a time also keeps a small server responsive.
-- `src/fpl/live.py` › `REFRESH_AFTER`
+- `src/fpl/live.py` › `RENEW_EVERY_S`
   - Prices and injury news change during the day. A refresh of the FPL data takes about 12 seconds of CPU time, so it must not run for each visitor.
-- `src/fpl/live.py` › `MAX_TEAMS_PER_REFRESH`
+- `src/fpl/live.py` › `MAX_KEPT_TEAMS`
+  - Each view costs about 5 to 15 seconds of CPU time, so the background work has a limit.
+- `src/fpl/live.py` › `MAX_NEW_TEAMS`
   - Each new team costs several requests to FPL. The limit stops one visitor from sending thousands of requests through this server.
-- `src/fpl/live.py` › `_fresh_data` › `if data.deadline <= now`
-  - After the deadline, suggestions for that GW are too late, and FPL data for the next GW is not complete until the last match is finished.
-- `src/fpl/live.py` › `CHIP_HORIZON`
-  - Six gameweeks matches the longest horizon of the transfer tool.
+- `src/fpl/live.py` › `_prepare` › `if data.deadline > datetime.now(UTC)`
+  - After the deadline, new suggestions for that GW are too late, and FPL data for the next GW is not complete until the last match is finished. The page keeps the last plan.
+- `src/fpl/options.py` › `_chip_reason`
+  - The model takes 10% off for each week that a chip waits. Without that number, "4.8 now, 5.2 in GW19, play now" looks like a mistake.
 - `src/fpl/web/app.py` › `lifespan`
   - The first load takes about 50 seconds. A thread does it, so the health check answers at once.
+- `src/fpl/web/app.py` › `compare_models`
+  - Runs on different versions of the agent are not a fair comparison, so the table uses the newest version that several models were tested on.
 - `src/fpl/web/app.py` › `TEAM_ID`
   - The team ID is the only text that a visitor sends to FPL. It must be a number.
 - `Dockerfile` › `apt-get install -y --no-install-recommends git`
@@ -55,7 +66,7 @@ The model key is worth money, so these rules protect it:
 ## Consequences
 
 - The service must run as one process. A second process needs its own data folder.
-- A restart deletes the saved answers. The next visitor waits for the first load.
+- A view can be 30 minutes old. The page shows its time.
 - On 29 December 2026 the image ran with 0.5 CPU and 512 MB of memory. It used 267 MB. The first visitor waited 43 seconds. A saved answer came back in less than 0.1 seconds.
 - A free typed question still needs the agent and the limits in Step 21.4.
 - The team ID is in the address of the page, so the server log holds it. The ID is public.

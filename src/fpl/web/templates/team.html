@@ -1,25 +1,27 @@
 {% extends "base.html" %}
 
-{% block title %}Your team{% endblock %}
+{% block title %}{{ page.view.team_name if page.view else "Your team" }}{% endblock %}
+
+{% macro team_form() %}
+<form class="team-form" action="/team" method="get">
+  <label for="team-id">Your FPL team ID, or the link to your Points page</label>
+  <div class="team-entry">
+    <input id="team-id" type="text" name="id" value="{{ page.team_id }}" placeholder="1234567" autocomplete="off" required>
+    <button class="button button-primary" type="submit">Show my plan</button>
+  </div>
+  <p class="meta">On the FPL website, open Points. Your ID is the number after /entry/ in the address. You never enter a password.</p>
+</form>
+{% endmacro %}
 
 {% block main %}
-<div class="page-header">
-  <div>
-    <h1>Your team</h1>
-    <p class="lead">Enter your FPL team ID to see suggestions for the next gameweek. No login or password.</p>
-  </div>
-</div>
-
-<form class="team-form" action="/team" method="get"
-      hx-get="/team" hx-target="#team" hx-swap="outerHTML" hx-push-url="true"
-      hx-indicator=".team-form, #team" hx-disabled-elt="find button">
-  <label class="card-label" for="team-id">Team ID, or the link to your Points page</label>
-  <div class="team-entry">
-    <span class="search"><input id="team-id" type="text" name="id" value="{{ page.team_id }}" placeholder="1234567" autocomplete="off" required></span>
-    <button class="button button-primary" type="submit"><span class="spinner" aria-hidden="true"></span>Show my team</button>
-  </div>
-  <p class="meta">On the FPL website, open Points. Your ID is the number after /entry/ in the address.</p>
-</form>
-
-{% include "team_result.html" %}
+{% if page.view or page.loading %}
+<details class="change-team"><summary>Change team</summary>{{ team_form() }}</details>
+{% else %}
+<section class="hero">
+  <h1>What should you do this gameweek?</h1>
+  <p class="lead">Enter your team ID. You get one clear plan: the transfers, the captain, the chip and the line-up.</p>
+  {{ team_form() }}
+</section>
+{% endif %}
+{% include "team_view.html" %}
 {% endblock %}

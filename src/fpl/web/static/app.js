@@ -14,43 +14,67 @@ function store(key, value) {
   } catch {}
 }
 
-function describeSidebarButton(button) {
-  const collapsed = root.dataset.sidebar === "collapsed";
-  button.setAttribute("aria-expanded", String(!collapsed));
-  button.ariaLabel = button.title = collapsed ? "Expand sidebar" : "Collapse sidebar";
+function press(buttons, isPressed) {
+  for (const button of buttons) button.setAttribute("aria-pressed", String(isPressed(button)));
+}
+
+function showGoal(goal) {
+  for (const section of document.querySelectorAll("[data-goal]")) section.hidden = section.dataset.goal !== goal;
+  press(document.querySelectorAll("[data-goal-tab]"), (button) => button.dataset.goalTab === goal);
+  const address = new URL(location);
+  if (!address.searchParams.has("id")) return;
+  address.searchParams.set("goal", goal);
+  history.replaceState(history.state, "", address);
+}
+
+function showPlan(button) {
+  const goal = button.closest("[data-goal]");
+  for (const panel of goal.querySelectorAll("[data-panel]")) panel.hidden = panel.dataset.panel !== button.dataset.show;
+  press(goal.querySelectorAll("[data-show]"), (other) => other === button);
+}
+
+function showLineup(view) {
+  root.dataset.view = view;
+  press(document.querySelectorAll("[data-lineup]"), (button) => button.dataset.lineup === view);
+}
+
+function useLocalTime(times) {
+  const format = { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" };
+  for (const time of times) time.textContent = new Date(time.dateTime).toLocaleString("en-GB", format);
+}
+
+function prepare(element) {
+  useLocalTime(element.querySelectorAll("time"));
+  showLineup(load("lineup") || "pitch");
+  const team = document.querySelector("[data-team-id]");
+  if (team) store("team", team.dataset.teamId);
 }
 
 if (load("theme")) root.dataset.theme = load("theme");
-if (load("sidebar") === "collapsed") root.dataset.sidebar = "collapsed";
 
 document.addEventListener("DOMContentLoaded", () => {
-  describeSidebarButton(document.querySelector('[data-toggle="sidebar"]'));
+  prepare(document);
+  const input = document.querySelector("#team-id");
+  if (input && !input.value) input.value = load("team") || "";
 });
 
+document.addEventListener("htmx:afterSwap", () => prepare(document.querySelector("main")));
+
 document.addEventListener("click", (event) => {
-  const button = event.target.closest("[data-toggle]");
+  const button = event.target.closest("button");
   if (!button) return;
 
-  if (button.dataset.toggle === "theme") {
+  if (button.dataset.goalTab) showGoal(button.dataset.goalTab);
+  if (button.dataset.show) showPlan(button);
+  if (button.dataset.lineup) {
+    store("lineup", button.dataset.lineup);
+    showLineup(button.dataset.lineup);
+  }
+  if ("themeToggle" in button.dataset) {
     const dark = root.dataset.theme
       ? root.dataset.theme === "dark"
       : matchMedia("(prefers-color-scheme: dark)").matches;
     root.dataset.theme = dark ? "light" : "dark";
     store("theme", root.dataset.theme);
-    return;
   }
-
-  if (root.dataset.sidebar === "collapsed") delete root.dataset.sidebar;
-  else root.dataset.sidebar = "collapsed";
-  store("sidebar", root.dataset.sidebar || "expanded");
-  describeSidebarButton(button);
-});
-
-document.addEventListener("htmx:load", () => {
-  const view = load("lineup") || "pitch";
-  for (const option of document.querySelectorAll('input[value="' + view + '"]')) option.checked = true;
-});
-
-document.addEventListener("change", (event) => {
-  if (event.target.matches(".lineup-view input")) store("lineup", event.target.value);
 });

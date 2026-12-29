@@ -123,9 +123,9 @@ uv run --group web uvicorn fpl.web.app:app
 
 | Page | Shows |
 | --- | --- |
-| `/team` | The squad, transfers and captain, or chips for any public team ID, from live FPL data and without a model. The first load takes about a minute. |
-| `/evals` | The evaluation runs. |
-| `/history` | Each recorded answer and its checks. |
+| `/team` | One plan for the next gameweek, for any public team ID: transfers, captain, chip and line-up. No model runs when the page opens. Only the first visit of a team calculates, for about 20 seconds. |
+| `/evals` | The points that each model's choices scored in real gameweeks, and the results on the test questions. |
+| `/history` | Every choice for a real gameweek. `/history/tests` has the answers to the test questions. |
 
 ## Evaluation
 
