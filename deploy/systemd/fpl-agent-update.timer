@@ -1,9 +1,9 @@
 [Unit]
-Description=Check main for a new fpl-agent commit
+Description=Check main once a day, in case a webhook was missed
 
 [Timer]
-OnBootSec=2min
-OnUnitInactiveSec=5min
+OnCalendar=daily
+Persistent=true
 
 [Install]
 WantedBy=timers.target

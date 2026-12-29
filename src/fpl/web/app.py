@@ -1,3 +1,4 @@
+import hmac
 import math
 import os
 import re
@@ -6,9 +7,10 @@ import threading
 import time
 from contextlib import asynccontextmanager
 from datetime import datetime
+from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import PlainTextResponse, RedirectResponse
+from fastapi.responses import PlainTextResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from prometheus_client import Histogram, start_http_server
 
@@ -33,6 +35,8 @@ from fpl.web.templating import STATIC_DIR, templates
 CSP = "default-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
 HSTS = "max-age=31536000; includeSubDomains"
 READ_METHODS = ["GET", "HEAD"]
+DEPLOY_REQUEST = Path("/var/lib/fpl-agent/deploy-requested")
+MAX_WEBHOOK_BYTES = 1_000_000
 
 EXPORTS = [RunExport.model_validate_json(path.read_text(
     encoding="utf-8")) for path in EXPORT_DIR.glob("*.json")]
@@ -95,6 +99,28 @@ def home():
 @app.api_route("/healthz", methods=READ_METHODS, response_class=PlainTextResponse)
 def healthz():
     return "ok"
+
+
+@app.post("/deploy")
+async def request_deploy(request: Request):
+    """Ask the server to look for a new commit on main, when GitHub signed the request."""
+    secret = os.getenv("DEPLOY_WEBHOOK_SECRET")
+    if not secret:
+        raise HTTPException(status_code=503)
+
+    body = bytearray()
+    async for chunk in request.stream():
+        body += chunk
+        if len(body) > MAX_WEBHOOK_BYTES:
+            raise HTTPException(status_code=413)
+
+    expected = f"sha256={hmac.digest(secret.encode(), body, 'sha256').hex()}"
+    signature = request.headers.get("X-Hub-Signature-256", "")
+    if not hmac.compare_digest(expected.encode(), signature.encode()):
+        raise HTTPException(status_code=403)
+
+    DEPLOY_REQUEST.touch()
+    return Response(status_code=202)
 
 
 @app.api_route("/answers/{run_id}/{case_id}", methods=READ_METHODS)

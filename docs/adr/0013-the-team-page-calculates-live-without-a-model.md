@@ -35,6 +35,8 @@ Friends need a way to use the FPL agent before GW20. They know their team ID, bu
   - The history loader clones fplcache with git.
 - `Dockerfile` › `ENV OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1`
   - On half a CPU, several threads wait for each other. One thread cut a transfer answer from 39 to 17 seconds and the chips from 35 to 12 seconds.
+- `src/fpl/web/app.py` › `request_deploy`
+  - GitHub calls this address after a push. The container writes one empty file, and a systemd path unit on the server starts `deploy/update.sh`. The container needs no access to Docker, so a stolen secret can only make the server look at main again.
 
 ## Consequences
 

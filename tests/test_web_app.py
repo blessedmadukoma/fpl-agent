@@ -1,5 +1,7 @@
 """Serve the pages from the committed exports."""
 
+import hmac
+
 import pytest
 from fastapi.testclient import TestClient
 from fixtures.web.pages import squad_answer, team_state
@@ -7,6 +9,7 @@ from prometheus_client import REGISTRY
 
 from fpl.fplapi import FplUnavailable
 from fpl.live import LiveError
+from fpl.web import app as web
 from fpl.web.app import app
 
 client = TestClient(app)
@@ -68,6 +71,51 @@ class FakeLive:
         if self.error is not None:
             raise self.error
         return team_state(), squad_answer()
+
+
+@pytest.fixture
+def deploy_request(monkeypatch, tmp_path):
+    monkeypatch.setenv("DEPLOY_WEBHOOK_SECRET", "test-secret")
+    monkeypatch.setattr(web, "DEPLOY_REQUEST", tmp_path / "deploy-requested")
+    return web.DEPLOY_REQUEST
+
+
+def signed(body, secret="test-secret"):
+    return {"X-Hub-Signature-256": f"sha256={hmac.digest(secret.encode(), body, 'sha256').hex()}"}
+
+
+def test_a_signed_webhook_requests_a_deploy(deploy_request):
+    response = client.post("/deploy", content=b"{}", headers=signed(b"{}"))
+
+    assert response.status_code == 202
+    assert deploy_request.exists()
+
+
+@pytest.mark.parametrize("headers", [
+    {},
+    signed(b"{}", secret="other-secret"),
+    signed(b"another body"),
+    {"X-Hub-Signature-256": "sha256=\u00e9".encode("latin-1")},
+])
+def test_other_requests_cannot_deploy(deploy_request, headers):
+    response = client.post("/deploy", content=b"{}", headers=headers)
+
+    assert response.status_code == 403
+    assert not deploy_request.exists()
+
+
+def test_a_very_large_webhook_is_refused(deploy_request):
+    body = b"x" * (web.MAX_WEBHOOK_BYTES + 1)
+
+    assert client.post("/deploy", content=body, headers=signed(body)).status_code == 413
+    assert not deploy_request.exists()
+
+
+def test_deploys_are_off_without_a_secret(deploy_request, monkeypatch):
+    monkeypatch.delenv("DEPLOY_WEBHOOK_SECRET")
+
+    assert client.post("/deploy", content=b"{}", headers=signed(b"{}", secret="")).status_code == 503
+    assert not deploy_request.exists()
 
 
 def test_the_bare_address_opens_the_team_page():

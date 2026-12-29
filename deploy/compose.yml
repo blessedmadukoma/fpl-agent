@@ -16,9 +16,12 @@ services:
     build: ..
     init: true
     tmpfs: [/tmp]
-    volumes: ["data:/app/data"]
+    volumes: ["data:/app/data", "/var/lib/fpl-agent:/var/lib/fpl-agent"]
     environment:
       METRICS_PORT: "9100"
+    env_file:
+      - path: web.env
+        required: false
     networks: [tunnel, monitoring]
     cpus: 1
     mem_limit: 1g

@@ -5,5 +5,6 @@ Wants=network-online.target
 
 [Service]
 Type=oneshot
+ExecStartPre=/usr/bin/rm -f /var/lib/fpl-agent/deploy-requested
 ExecStart=/opt/fpl-agent/deploy/update.sh
 TimeoutStartSec=20min

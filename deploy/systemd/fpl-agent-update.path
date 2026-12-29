@@ -1,0 +1,8 @@
+[Unit]
+Description=Deploy fpl-agent when GitHub reports a push
+
+[Path]
+PathExists=/var/lib/fpl-agent/deploy-requested
+
+[Install]
+WantedBy=paths.target

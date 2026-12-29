@@ -152,6 +152,7 @@ activemq-data/
 # Environments
 .env
 deploy/newt.env
+deploy/web.env
 .envrc
 .venv
 env/
