@@ -28,11 +28,9 @@ class TeamRatings:
     defence: dict[int, float]
 
     def rates(self, team_h: int, team_a: int) -> tuple[float, float]:
-        a, d = self.attack, self.defence
-        lambda_h = np.exp(self.base + self.home +
-                          a.get(team_h, 0.0) - d.get(team_a, 0.0))
-        lambda_a = np.exp(self.base + a.get(team_a, 0.0) - d.get(team_h, 0.0))
-        return float(lambda_h), float(lambda_a)
+        attack, defence = self.attack, self.defence
+        return (float(np.exp(self.base + self.home + attack.get(team_h, 0.0) - defence.get(team_a, 0.0))),
+                float(np.exp(self.base + attack.get(team_a, 0.0) - defence.get(team_h, 0.0))))
 
     def average_rate(self, team: int) -> float:
         """λ against an average opponent, with half the home advantage."""
@@ -44,71 +42,45 @@ def fit_ratings(matches: pd.DataFrame, teams: list[int], ridge: float = RIDGE) -
 
     `matches` has team_h, team_a, lambda_h, lambda_a and weight.
     """
-    index = {team: i for i, team in enumerate(teams)}
-    n = len(teams)
-    rows, targets, weights = [], [], []
-    for m in matches.itertuples():
-        for attacker, defender, is_home, rate in [(m.team_h, m.team_a, 1, m.lambda_h), (m.team_a, m.team_h, 0, m.lambda_a)]:
-            row = np.zeros(2 + 2 * n)
-            row[0], row[1] = 1.0, is_home
-            row[2 + index[attacker]] = 1.0
-            row[2 + n + index[defender]] = -1.0
-            rows.append(row)
-            targets.append(np.log(rate))
-            weights.append(m.weight)
-    x, y, w = np.array(rows), np.array(targets), np.sqrt(np.array(weights))
-    penalty = np.hstack([np.zeros((2 * n, 2)), np.sqrt(ridge) * np.eye(2 * n)])
-    design = np.vstack([x * w[:, None], penalty])
-    response = np.concatenate([y * w, np.zeros(2 * n)])
-    coef, *_ = np.linalg.lstsq(design, response, rcond=None)
-    attack = {t: coef[2 + i] for t, i in index.items()}
-    defence = {t: coef[2 + n + i] for t, i in index.items()}
-    return TeamRatings(base=coef[0], home=coef[1], attack=attack, defence=defence)
+    n, index = len(teams), {team: i for i, team in enumerate(teams)}
+    sides = [(m.team_h, m.team_a, 1.0, m.lambda_h, m.weight) for m in matches.itertuples()]
+    sides += [(m.team_a, m.team_h, 0.0, m.lambda_a, m.weight) for m in matches.itertuples()]
+    x = np.zeros((len(sides), 2 + 2 * n))
+    for row, (attacker, defender, is_home, *_) in zip(x, sides):
+        row[[0, 1, 2 + index[attacker], 2 + n + index[defender]]] = 1.0, is_home, 1.0, -1.0
+    y, w = np.log([side[3] for side in sides]), np.sqrt([side[4] for side in sides])
+    design = np.vstack([x * w[:, None], np.hstack([np.zeros((2 * n, 2)), np.sqrt(ridge) * np.eye(2 * n)])])
+    coef, *_ = np.linalg.lstsq(design, np.concatenate([y * w, np.zeros(2 * n)]), rcond=None)
+    return TeamRatings(coef[0], coef[1], dict(zip(teams, coef[2:])), dict(zip(teams, coef[2 + n:])))
 
 
 def fixture_rates(con, ctx: GwContext, gws: list[int]) -> pd.DataFrame:
     """λ for every fixture of `gws`: odds for ctx.gw where available, ratings otherwise."""
-    odds = query(
-        con, "select * from odds where season = ? and gw <= ?", [ctx.season, ctx.gw])
+    odds = query(con, "select * from odds where season = ? and gw <= ?", [ctx.season, ctx.gw])
     ratings = ratings_at(ctx, odds)
-    upcoming = ctx.fixtures[ctx.fixtures.gw.isin(
-        gws)][["fixture_id", "gw", "team_h", "team_a"]].copy()
-    rated = [ratings.rates(h, a)
-             for h, a in zip(upcoming.team_h, upcoming.team_a)]
-    upcoming["lambda_h"] = [r[0] for r in rated]
-    upcoming["lambda_a"] = [r[1] for r in rated]
-    upcoming["source"] = "ratings"
-
     market = odds[odds.gw == ctx.gw].set_index("fixture_id")
-    has_odds = upcoming.fixture_id.isin(market.index)
-    for column in ("lambda_h", "lambda_a"):
-        upcoming.loc[has_odds, column] = upcoming.loc[has_odds,
-                                                      "fixture_id"].map(market[column])
-    upcoming.loc[has_odds, "source"] = "odds"
-    upcoming["avg_h"] = upcoming.team_h.map(ratings.average_rate)
-    upcoming["avg_a"] = upcoming.team_a.map(ratings.average_rate)
-    return upcoming.reset_index(drop=True)
+    upcoming = ctx.fixtures.loc[ctx.fixtures.gw.isin(gws), ["fixture_id", "gw", "team_h", "team_a"]]
+    rated = pd.DataFrame([ratings.rates(*pair) for pair in zip(upcoming.team_h, upcoming.team_a)],
+                         index=upcoming.index, columns=["lambda_h", "lambda_a"], dtype=float)
+    for column in rated:
+        upcoming[column] = upcoming.fixture_id.map(market[column]).fillna(rated[column])
+    return upcoming.assign(
+        source=np.where(upcoming.fixture_id.isin(market.index), "odds", "ratings"),
+        avg_h=upcoming.team_h.map(ratings.average_rate), avg_a=upcoming.team_a.map(ratings.average_rate)).reset_index(drop=True)
 
 
 def ratings_at(ctx: GwContext, odds: pd.DataFrame) -> TeamRatings:
     """Ratings from the odds of fixtures played before ctx.gw (no leakage)."""
-    past = odds[odds.gw < ctx.gw].merge(
-        ctx.fixtures[["fixture_id", "kickoff"]], on="fixture_id")
+    past = odds[odds.gw < ctx.gw].merge(ctx.fixtures[["fixture_id", "kickoff"]], on="fixture_id")
     days_ago = (ctx.deadline - past.kickoff).dt.total_seconds() / 86400
-    past = past.assign(weight=np.exp(-DECAY_PER_DAY * days_ago.to_numpy()))
-    return fit_ratings(past, sorted(ctx.teams.team_id))
+    return fit_ratings(past.assign(weight=np.exp(-DECAY_PER_DAY * days_ago.to_numpy())), sorted(ctx.teams.team_id))
 
 
 def team_view(rates: pd.DataFrame) -> pd.DataFrame:
     """One row per team per fixture: own λ (for attack) and opponent λ (for clean sheets)."""
-    home = rates.rename(columns={"team_h": "team", "team_a": "opponent", "lambda_h": "lambda_for",
-                                 "lambda_a": "lambda_against", "avg_h": "lambda_avg"})
-    away = rates.rename(columns={"team_a": "team", "team_h": "opponent", "lambda_a": "lambda_for",
-                                 "lambda_h": "lambda_against", "avg_a": "lambda_avg"})
-    columns = ["fixture_id", "gw", "team", "opponent",
-               "lambda_for", "lambda_against", "lambda_avg", "source"]
-    view = pd.concat([home.assign(home=True), away.assign(home=False)])[
-        columns + ["home"]]
-    view["p_clean_sheet"] = np.exp(-view.lambda_against)
-    view["attack_factor"] = view.lambda_for / view.lambda_avg
-    return view.reset_index(drop=True)
+    sides = [rates.rename(columns={f"team_{own}": "team", f"team_{other}": "opponent", f"lambda_{own}": "lambda_for",
+                                   f"lambda_{other}": "lambda_against", f"avg_{own}": "lambda_avg"}).assign(home=own == "h")
+             for own, other in ("ha", "ah")]
+    view = pd.concat(sides, ignore_index=True)[
+        ["fixture_id", "gw", "team", "opponent", "lambda_for", "lambda_against", "lambda_avg", "source", "home"]]
+    return view.assign(p_clean_sheet=np.exp(-view.lambda_against), attack_factor=view.lambda_for / view.lambda_avg)

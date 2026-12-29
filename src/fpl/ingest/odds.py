@@ -37,46 +37,25 @@ def _read(path, source: str) -> pd.DataFrame:
 
 def load_odds(settings: Settings, con, season: str) -> dict:
     """Write the `odds` table for one season: one row per fixture with odds-implied λ."""
-    code = season[2:4] + season[5:7]
-    folder = settings.cache_dir / "football-data"
+    code, folder = season[2:4] + season[5:7], settings.cache_dir / "football-data"
     current = season == Settings.current_season
-    frames = [_read(download(SEASON_URL.format(code=code),
-                    folder / f"E0_{code}.csv", refresh=current), "result")]
+    frames = [_read(download(SEASON_URL.format(code=code), folder / f"E0_{code}.csv", refresh=current), "result")]
     if current:
-        frames.append(_read(download(UPCOMING_URL, folder /
-                      "fixtures.csv", refresh=True), "upcoming"))
+        frames.append(_read(download(UPCOMING_URL, folder / "fixtures.csv", refresh=True), "upcoming"))
     raw = pd.concat(frames, ignore_index=True).dropna(subset=ODDS_COLUMNS)
 
-    teams = query(
-        con, "select team_id, short_name from teams where season = ?", [season])
-    team_id = dict(zip(teams.short_name, teams.team_id))
-    raw["team_h"] = raw.HomeTeam.map(CLUB_CODES).map(team_id)
-    raw["team_a"] = raw.AwayTeam.map(CLUB_CODES).map(team_id)
+    team_ids = query(con, "select team_id, short_name from teams where season = ?", [season]).set_index("short_name").team_id
+    raw["team_h"], raw["team_a"] = (raw[side].map(CLUB_CODES).map(team_ids) for side in ("HomeTeam", "AwayTeam"))
     unmapped = raw[raw.team_h.isna() | raw.team_a.isna()]
     if not unmapped.empty:
-        names = sorted(set(unmapped.HomeTeam) | set(unmapped.AwayTeam))
-        raise ValueError(f"Add these clubs to CLUB_CODES: {names}")
+        raise ValueError(f"Add these clubs to CLUB_CODES: {sorted(set(unmapped.HomeTeam) | set(unmapped.AwayTeam))}")
 
-    fixtures = query(
-        con, "select fixture_id, gw, team_h, team_a from fixtures where season = ?", [season])
-    raw = raw.astype({"team_h": int, "team_a": int}).merge(
-        fixtures, on=["team_h", "team_a"])
-    raw = raw.sort_values("source").drop_duplicates(
-        "fixture_id", keep="first")
-
-    rates = [rates_from_odds(*row)
-             for row in raw[ODDS_COLUMNS].itertuples(index=False)]
-    odds = pd.DataFrame(
-        {
-            "season": season,
-            "fixture_id": raw.fixture_id.to_numpy(),
-            "gw": raw.gw.to_numpy(),
-            "team_h": raw.team_h.to_numpy(),
-            "team_a": raw.team_a.to_numpy(),
-            "lambda_h": [r[0] for r in rates],
-            "lambda_a": [r[1] for r in rates],
-            "source": raw.source.to_numpy(),
-        }
-    )
+    fixtures = query(con, "select fixture_id, gw, team_h, team_a from fixtures where season = ?", [season])
+    raw = raw.astype({"team_h": int, "team_a": int}).merge(fixtures, on=["team_h", "team_a"])
+    raw = raw.sort_values("source").drop_duplicates("fixture_id", keep="first").reset_index(drop=True)
+    rates = pd.DataFrame([rates_from_odds(*row) for row in raw[ODDS_COLUMNS].itertuples(index=False)],
+                         columns=["lambda_h", "lambda_a"])
+    odds = raw.join(rates).assign(season=season)[
+        ["season", "fixture_id", "gw", "team_h", "team_a", "lambda_h", "lambda_a", "source"]]
     replace_rows(con, "odds", odds, season=season)
     return {"season": season, "fixtures": len(odds), "upcoming": int((odds.source == "upcoming").sum())}

@@ -14,20 +14,9 @@ from typing import Mapping
 LONG_PLAY_MINUTES = 60
 GOALS_CONCEDED_PER_POINT = 2
 SAVES_PER_POINT = 3
-DEFCON_THRESHOLD = {"GKP": 10**9, "DEF": 10,
-                    "MID": 12, "FWD": 12}
-
-PER_UNIT_STATS = (
-    "goals_scored",
-    "assists",
-    "clean_sheets",
-    "penalties_saved",
-    "penalties_missed",
-    "yellow_cards",
-    "red_cards",
-    "own_goals",
-    "bonus",
-)
+DEFCON_THRESHOLD = {"GKP": 10**9, "DEF": 10, "MID": 12, "FWD": 12}
+PER_UNIT_STATS = ("goals_scored", "assists", "clean_sheets", "penalties_saved", "penalties_missed", "yellow_cards", "red_cards",
+                  "own_goals", "bonus")
 
 
 @dataclass(frozen=True)
@@ -47,24 +36,9 @@ class Rules:
 def score(stats: Mapping[str, float], position: str, rules: Rules) -> int:
     """Realised FPL points for one player in one fixture"""
     minutes = stats.get("minutes", 0)
-    total = 0
-
-    if minutes >= LONG_PLAY_MINUTES:
-        total += rules.points("long_play", position)
-    elif minutes > 0:
-        total += rules.points("short_play", position)
-
-    for stat in PER_UNIT_STATS:
-        total += int(stats.get(stat, 0)) * rules.points(stat, position)
-
-    conceded = int(stats.get("goals_conceded", 0))
-    total += int(conceded // GOALS_CONCEDED_PER_POINT) * \
-        rules.points("goals_conceded", position)
-
-    saves = int(stats.get("saves", 0))
-    total += (saves // SAVES_PER_POINT) * rules.points("saves", position)
-
-    if stats.get("defensive_contribution", 0) >= DEFCON_THRESHOLD[position]:
-        total += rules.points("defensive_contribution", position)
-
-    return total
+    counts = {stat: int(stats.get(stat, 0)) for stat in PER_UNIT_STATS} | {
+        "long_play": int(minutes >= LONG_PLAY_MINUTES), "short_play": int(0 < minutes < LONG_PLAY_MINUTES),
+        "goals_conceded": int(stats.get("goals_conceded", 0)) // GOALS_CONCEDED_PER_POINT,
+        "saves": int(stats.get("saves", 0)) // SAVES_PER_POINT,
+        "defensive_contribution": int(stats.get("defensive_contribution", 0) >= DEFCON_THRESHOLD[position])}
+    return sum(count * rules.points(stat, position) for stat, count in counts.items() if count)

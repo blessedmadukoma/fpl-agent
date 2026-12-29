@@ -58,53 +58,32 @@ def reconstruct(client: FplClient, entry_id: int, players: pd.DataFrame, next_gw
 
     `players` must have element, now_cost and cost_change_start (the current snapshot).
     """
-    entry = client.entry(entry_id)
-    history = client.entry_history(entry_id)
+    entry, history = client.entry(entry_id), client.entry_history(entry_id)
     if not history["current"]:
         raise NoSquadYet(entry_id)
-    transfers = client.entry_transfers(entry_id)
-    chips_by_gw = {c["event"]: c["name"] for c in history["chips"]}
+    transfers = sorted(client.entry_transfers(entry_id), key=lambda move: move["time"])
+    chips_by_gw = {chip["event"]: chip["name"] for chip in history["chips"]}
     last_gw = max(row["event"] for row in history["current"])
-
     base_gw = last_gw - 1 if chips_by_gw.get(last_gw) == "freehit" else last_gw
-    squad = [pick["element"]
-             for pick in client.entry_picks(entry_id, base_gw)["picks"]]
 
-    applied = [
-        t for t in sorted(transfers, key=lambda t: t["time"])
-        if t["event"] > base_gw and chips_by_gw.get(t["event"]) != "freehit"
-    ]
-    for t in applied:
-        squad[squad.index(t["element_out"])] = t["element_in"]
-
-    bank_row = next(
-        row for row in history["current"] if row["event"] == base_gw)
-    bank = bank_row["bank"] + \
-        sum(t["element_out_cost"] - t["element_in_cost"] for t in applied)
+    squad = [pick["element"] for pick in client.entry_picks(entry_id, base_gw)["picks"]]
+    kept = [move for move in transfers if chips_by_gw.get(move["event"]) != "freehit"]
+    applied = [move for move in kept if move["event"] > base_gw]
+    for move in applied:
+        squad[squad.index(move["element_out"])] = move["element_in"]
+    bank = next(row["bank"] for row in history["current"] if row["event"] == base_gw)
+    paid = [move for move in applied if chips_by_gw.get(move["event"]) != "wildcard"]
+    max_free = 1 + boot["game_config"]["rules"]["max_extra_free_transfers"]
 
     prices = players.set_index("element")
-    purchase = _purchase_prices(
-        client, squad, transfers, chips_by_gw, prices, entry["started_event"])
-    members = tuple(
-        SquadPlayer(e, purchase[e], selling_price(purchase[e], int(prices.at[e, "now_cost"]))) for e in squad
-    )
-
-    max_free = 1 + boot["game_config"]["rules"]["max_extra_free_transfers"]
-    paid = [t for t in applied if chips_by_gw.get(t["event"]) != "wildcard"]
-    free = free_transfers(
-        history["current"], chips_by_gw, entry["started_event"], max_free) - len(paid)
-
+    purchase = _purchase_prices(client, squad, kept, prices, entry["started_event"])
     return TeamState(
-        entry_id=entry_id,
-        team_name=entry["name"],
-        based_on_gw=base_gw,
-        squad=members,
-        bank=bank,
-        free_transfers=max(free, 0),
+        entry_id=entry_id, team_name=entry["name"], based_on_gw=base_gw,
+        squad=tuple(SquadPlayer(p, purchase[p], selling_price(purchase[p], int(prices.at[p, "now_cost"]))) for p in squad),
+        bank=bank + sum(move["element_out_cost"] - move["element_in_cost"] for move in applied),
+        free_transfers=max(free_transfers(history["current"], chips_by_gw, entry["started_event"], max_free) - len(paid), 0),
         chips_available=chips_available(boot["chips"], chips_by_gw, next_gw),
-        chips_used=tuple(f"{name} (GW{gw})" for gw,
-                         name in sorted(chips_by_gw.items())),
-    )
+        chips_used=tuple(f"{name} (GW{gw})" for gw, name in sorted(chips_by_gw.items())))
 
 
 def free_transfers(current: list[dict], chips_by_gw: dict[int, str], started_event: int, max_free: int) -> int:
@@ -115,11 +94,8 @@ def free_transfers(current: list[dict], chips_by_gw: dict[int, str], started_eve
     """
     free = 1
     for row in sorted(current, key=lambda r: r["event"]):
-        if row["event"] <= started_event:
-            continue
-        if chips_by_gw.get(row["event"]) in TRANSFER_CHIPS:
-            continue
-        free = min(max_free, max(free - row["event_transfers"], 0) + 1)
+        if row["event"] > started_event and chips_by_gw.get(row["event"]) not in TRANSFER_CHIPS:
+            free = min(max_free, max(free - row["event_transfers"], 0) + 1)
     return free
 
 
@@ -128,27 +104,19 @@ def chips_available(chip_windows: list[dict], chips_by_gw: dict[int, str], next_
     available = []
     for chip in chip_windows:
         window = range(chip["start_event"], chip["stop_event"] + 1)
-        used = any(
-            name == chip["name"] and gw in window for gw, name in chips_by_gw.items())
+        used = any(name == chip["name"] and gw in window for gw, name in chips_by_gw.items())
         if next_gw in window and not used:
             available.append(f"{chip['name']} (until GW{chip['stop_event']})")
     return tuple(available)
 
 
-def _purchase_prices(client, squad, transfers, chips_by_gw, prices, started_event) -> dict[int, int]:
-    bought = {}
-    for t in sorted(transfers, key=lambda t: t["time"]):
-        if chips_by_gw.get(t["event"]) != "freehit":
-            bought[t["element_in"]] = t["element_in_cost"]
-    result = {}
-    for element in squad:
-        if element in bought:
-            result[element] = bought[element]
-        elif started_event == 1:
-            result[element] = int(
-                prices.at[element, "now_cost"] - prices.at[element, "cost_change_start"])
-        else:
-            rounds = client.element_summary(element)["history"]
-            result[element] = next(r["value"]
-                                   for r in rounds if r["round"] >= started_event)
-    return result
+def _purchase_prices(client, squad: list[int], transfers: list[dict], prices: pd.DataFrame, started_event: int) -> dict[int, int]:
+    bought = {move["element_in"]: move["element_in_cost"] for move in transfers}
+
+    def first_price(element: int) -> int:
+        if started_event == 1:
+            return int(prices.at[element, "now_cost"] - prices.at[element, "cost_change_start"])
+        rounds = client.element_summary(element)["history"]
+        return next(row["value"] for row in rounds if row["round"] >= started_event)
+
+    return {element: bought[element] if element in bought else first_price(element) for element in squad}

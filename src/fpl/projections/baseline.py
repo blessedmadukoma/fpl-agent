@@ -24,27 +24,13 @@ def availability_factor(state: pd.DataFrame) -> pd.Series:
     return (state.chance.astype(float) / 100).fillna(1.0)
 
 
-def ep_next(ctx: GwContext) -> pd.Series:
-    """FPL's own projection (about form × chance of playing)."""
-    return _by_element(ctx, ctx.state.ep_next)
-
-
-def points_per_game(ctx: GwContext) -> pd.Series:
-    return _by_element(ctx, ctx.state.ppg)
-
-
-def form(ctx: GwContext) -> pd.Series:
-    return _by_element(ctx, ctx.state.form)
-
-
-def zero(ctx: GwContext) -> pd.Series:
-    return _by_element(ctx, ctx.state.ep_next * 0)
+def _column(name: str) -> Projector:
+    return lambda ctx: _by_element(ctx, ctx.state[name])
 
 
 def blend(ctx: GwContext) -> pd.Series:
     """0.5 × ep_next + 0.5 × PPG × flag. In the 2025/26 replay it beats both of its parts."""
-    ppg_available = ctx.state.ppg * availability_factor(ctx.state)
-    return _by_element(ctx, 0.5 * ctx.state.ep_next + 0.5 * ppg_available)
+    return _by_element(ctx, 0.5 * ctx.state.ep_next + 0.5 * ctx.state.ppg * availability_factor(ctx.state))
 
 
 SHRINK_APPEARANCES = 4
@@ -56,24 +42,15 @@ def shrunk_blend(ctx: GwContext, k: float = SHRINK_APPEARANCES) -> pd.Series:
     A player with n appearances gets weight n / (n + k) on his own numbers. The prior is the
     position's mean points per appearance × his start rate × his availability flag.
     """
-    raw = blend(ctx)
-    played = ctx.history[ctx.history.minutes > 0]
-    appearances = played.groupby(
-        "element").size().reindex(raw.index, fill_value=0)
-    per_appearance = played.groupby("position").total_points.mean()
-    start_rate = (ctx.history.starts > 0).groupby(
-        ctx.history.element).mean().reindex(raw.index, fill_value=0.0)
-    state = ctx.state.set_index("element")
-    prior = state.position.map(per_appearance).fillna(
-        0.0) * start_rate * availability_factor(state)
+    raw, state, played = blend(ctx), ctx.state.set_index("element"), ctx.history[ctx.history.minutes > 0]
+    appearances = played.groupby("element").size().reindex(raw.index, fill_value=0)
+    start_rate = (ctx.history.starts > 0).groupby(ctx.history.element).mean().reindex(raw.index, fill_value=0.0)
+    per_appearance = state.position.map(played.groupby("position").total_points.mean()).fillna(0.0)
+    prior = per_appearance * start_rate * availability_factor(state)
     return ((appearances * raw + k * prior) / (appearances + k)).rename("ep")
 
 
 BASELINES: dict[str, Projector] = {
-    "shrunk_blend": shrunk_blend,
-    "blend": blend,
-    "ep_next": ep_next,
-    "ppg": points_per_game,
-    "form": form,
-    "zero": zero,
+    "shrunk_blend": shrunk_blend, "blend": blend, "ep_next": _column("ep_next"), "ppg": _column("ppg"), "form": _column("form"),
+    "zero": lambda ctx: _by_element(ctx, ctx.state.ep_next * 0),
 }
