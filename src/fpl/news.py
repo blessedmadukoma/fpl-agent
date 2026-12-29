@@ -5,8 +5,10 @@ The claims are shown with their source. They do not change a projection (03-agen
 
 import logging
 import re
+import unicodedata
 from datetime import UTC, datetime, timedelta
 from typing import Literal
+from urllib.parse import urlsplit
 
 import httpx
 import pandas as pd
@@ -25,6 +27,14 @@ CHECK_EVERY = timedelta(hours=12)
 ARTICLES_PER_CLUB = 3
 MAX_ARTICLE_CHARACTERS = 12_000
 MIN_QUOTE_CHARACTERS = 12
+TRUSTED_SITES = (
+    "premierleague.com", "bbc.co.uk", "bbc.com", "skysports.com", "theguardian.com", "espn.com", "espn.co.uk",
+    "independent.co.uk", "standard.co.uk", "telegraph.co.uk", "nytimes.com", "reuters.com",
+    "arsenal.com", "avfc.co.uk", "afcb.co.uk", "brentfordfc.com", "brightonandhovealbion.com", "chelseafc.com",
+    "ccfc.co.uk", "cpfc.co.uk", "evertonfc.com", "fulhamfc.com", "itfc.co.uk", "leedsunited.com", "liverpoolfc.com",
+    "mancity.com", "manutd.com", "newcastleunited.com", "nottinghamforest.co.uk", "safc.com", "tottenhamhotspur.com",
+    "wearehullcity.co.uk",
+)
 
 Kind = Literal["ruled_out", "doubt", "back_in_training", "available", "expected_start", "expected_bench", "minutes_limited"]
 PROMPT = """Below is a news article about the football club {club}. List what the manager of {club} says about whether \
@@ -72,33 +82,33 @@ NEWS = TypeAdapter(list[PlayerNews])
 def clubs_to_check(con, season: str, gw: int) -> pd.DataFrame:
     """The clubs without a search in the last 12 hours."""
     clubs = query(con, "select team_id, name from teams where season = ?", [season])
-    if not table_exists(con, "news_checks"):
+    if not table_exists(con, "press_checks"):
         return clubs
-    recent = query(con, "select team_id from news_checks where season = ? and gw = ? and checked_at > ?",
+    recent = query(con, "select team_id from press_checks where season = ? and gw = ? and checked_at > ?",
                    [season, gw, datetime.now(UTC) - CHECK_EVERY])
     return clubs[~clubs.team_id.isin(recent.team_id)]
 
 
 def known_articles(con, season: str, gw: int) -> set[str]:
-    if not table_exists(con, "news_articles"):
+    if not table_exists(con, "press_articles"):
         return set()
-    return set(query(con, "select url from news_articles where season = ? and gw = ?", [season, gw]).url)
+    return set(query(con, "select url from press_articles where season = ? and gw = ?", [season, gw]).url)
 
 
 def save_club(con, season: str, gw: int, team_id: int, articles: dict[str, tuple[Article, list[PlayerNews]]]) -> None:
     keys = {"season": season, "gw": gw}
     for url, (article, news) in articles.items():
-        replace_rows(con, "news_articles", pd.DataFrame([
+        replace_rows(con, "press_articles", pd.DataFrame([
             {**keys, **article.model_dump(), "news": NEWS.dump_json(news).decode()}]), **keys, url=url)
     check = {**keys, "team_id": team_id}
-    replace_rows(con, "news_checks", pd.DataFrame([{**check, "checked_at": datetime.now(UTC)}]), **check)
+    replace_rows(con, "press_checks", pd.DataFrame([{**check, "checked_at": datetime.now(UTC)}]), **check)
 
 
 def load_news(con, season: str, gw: int) -> dict[int, list[PlayerNews]]:
     """The claims for each player, newest first."""
     news = {}
-    if table_exists(con, "news_articles"):
-        rows = query(con, "select news from news_articles where season = ? and gw = ? order by published_at desc", [season, gw])
+    if table_exists(con, "press_articles"):
+        rows = query(con, "select news from press_articles where season = ? and gw = ? order by published_at desc", [season, gw])
         for item in (item for text in rows.news for item in NEWS.validate_json(text)):
             news.setdefault(item.element_id, []).append(item)
     return news
@@ -106,9 +116,9 @@ def load_news(con, season: str, gw: int) -> dict[int, list[PlayerNews]]:
 
 def last_check(con, season: str, gw: int) -> tuple[int, datetime] | None:
     """How many clubs were searched for this gameweek, and when the last search was."""
-    if not table_exists(con, "news_checks"):
+    if not table_exists(con, "press_checks"):
         return None
-    count, last = con.execute("select count(*), epoch(max(checked_at)) from news_checks where season = ? and gw = ?",
+    count, last = con.execute("select count(*), epoch(max(checked_at)) from press_checks where season = ? and gw = ?",
                               [season, gw]).fetchone()
     return (count, datetime.fromtimestamp(last, UTC)) if count else None
 
@@ -117,13 +127,19 @@ def find_articles(settings: Settings, club: str, deadline: datetime) -> list[Art
     """Articles about the club from the last 60 hours before the deadline."""
     response = httpx.post(SEARCH_URL, headers={"Authorization": f"Bearer {settings.tavily_api_key}"}, timeout=30, json={
         "query": f"{club} manager press conference team news injuries", "topic": "news", "include_raw_content": "text",
-        "max_results": ARTICLES_PER_CLUB, "start_date": f"{deadline - WINDOW:%Y-%m-%d}", "filter_by_published_date": True})
+        "max_results": ARTICLES_PER_CLUB, "include_domains": TRUSTED_SITES, "start_date": f"{deadline - WINDOW:%Y-%m-%d}", "filter_by_published_date": True})
     response.raise_for_status()
     articles = [
         Article(url=result["url"], title=result["title"], published_at=pd.to_datetime(result["published_date"], utc=True).to_pydatetime(),
                 text=(result["raw_content"] or result["content"])[:MAX_ARTICLE_CHARACTERS])
         for result in response.json()["results"]]
-    return [article for article in articles if deadline - WINDOW <= article.published_at <= deadline]
+    return [article for article in articles
+            if deadline - WINDOW <= article.published_at <= deadline and _is_trusted(article.url)]
+
+
+def _is_trusted(url: str) -> bool:
+    host = urlsplit(url).hostname or ""
+    return any(host == site or host.endswith(f".{site}") for site in TRUSTED_SITES)
 
 
 def read_article(settings: Settings, club: str, article: Article, players: pd.DataFrame) -> list[PlayerNews]:
@@ -143,12 +159,20 @@ def _supported_player(claim: Claim, article: Article, players: pd.DataFrame) -> 
     text = _plain(article.text)
     matches = players[players.web_name == claim.player]
     if (len(matches) != 1 or len(claim.quote) < MIN_QUOTE_CHARACTERS or not claim.speaker
-            or _plain(claim.quote) not in text or _plain(claim.speaker.split()[-1]) not in text):
+            or _plain(claim.quote) not in text or _plain(claim.speaker.split()[-1]) not in text
+            or not _names_player(claim)):
         return None
     player = matches.iloc[0]
     fpl_is_newer = pd.notna(player.news_added) and player.news_added > article.published_at
     return None if fpl_is_newer else int(player.element)
 
 
+def _names_player(claim: Claim) -> bool:
+    """The manager must name the player in the quote. Another sentence can be about someone else."""
+    names = [part for part in re.split(r"[\W_]+", _plain(claim.player)) if len(part) > 1]
+    return max(names, key=len) in re.split(r"[\W_]+", _plain(claim.quote))
+
+
 def _plain(text: str) -> str:
+    text = "".join(letter for letter in unicodedata.normalize("NFKD", text) if not unicodedata.combining(letter))
     return re.sub(r"\s+", " ", text.translate(str.maketrans("“”‘’", "\"\"''"))).strip().casefold()

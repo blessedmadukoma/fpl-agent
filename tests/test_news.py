@@ -12,7 +12,7 @@ from fpl.config import Settings
 from fpl.news import Article, find_articles, read_article
 
 NOW = datetime(2026, 12, 29, 12, tzinfo=UTC)
-ARTICLE = Article(url="https://example.com/a", title="Team news", published_at=NOW,
+ARTICLE = Article(url="https://www.arsenal.com/a", title="Team news", published_at=NOW,
                   text="Mikel Arteta said:\n \u201cSaka won\u2019t be   ready for Tuesday.\u201d Gabriel trained.")
 CLAIM = {"player": "Saka", "claim": "ruled_out", "speaker": "Mikel Arteta", "quote": "Saka won't be ready for Tuesday."}
 
@@ -25,7 +25,7 @@ def settings(tmp_path):
 @pytest.fixture
 def read(settings, monkeypatch):
     def read(*claims, answer=None, news_added=pd.NaT):
-        players = pd.DataFrame({"element": [1, 2, 3], "web_name": ["Saka", "Martinez", "Martinez"], "news_added": news_added})
+        players = pd.DataFrame({"element": [1, 2, 3, 4], "web_name": ["Saka", "Martinez", "Martinez", "Gabriel"], "news_added": news_added})
         monkeypatch.setattr(news, "ask_json", lambda settings, model, question: answer or json.dumps({"claims": claims}))
         return read_article(settings, "Arsenal", ARTICLE, players)
     return read
@@ -34,7 +34,7 @@ def read(settings, monkeypatch):
 def test_an_exact_quote_is_kept_with_its_source(read):
     [item] = read(CLAIM)
 
-    assert (item.element_id, item.claim, item.speaker, item.url) == (1, "ruled_out", "Mikel Arteta", "https://example.com/a")
+    assert (item.element_id, item.claim, item.speaker, item.url) == (1, "ruled_out", "Mikel Arteta", "https://www.arsenal.com/a")
 
 
 @pytest.mark.parametrize("change", [
@@ -44,9 +44,17 @@ def test_an_exact_quote_is_kept_with_its_source(read):
     {"player": "Martinez"},
     {"speaker": "Pep Guardiola"},
     {"speaker": ""},
+    {"player": "Gabriel"},
 ])
 def test_an_unsupported_claim_is_dropped(read, change):
     assert read(CLAIM | change) == []
+
+
+@pytest.mark.parametrize(("name", "quote", "named"), [
+    ("B.Fernandes", "We're going with no new issues", False), ("B.Fernandes", "Fernandes is out for Tuesday", True),
+    ("Muharemović", "Muharemovic trained today", True), ("Alisson", "Alis is fine", False)])
+def test_the_quote_must_name_the_player(name, quote, named):
+    assert news._names_player(news.Claim(player=name, claim="doubt", speaker="A Manager", quote=quote)) == named
 
 
 def test_newer_fpl_news_replaces_the_claim(read):
@@ -61,10 +69,12 @@ def test_an_invalid_answer_gives_no_news(read, answer):
 def test_only_articles_from_the_last_60_hours_are_used(settings, monkeypatch):
     sent = {}
     results = [
-        {"url": "https://example.com/new", "title": "New", "published_date": "Tue, 29 Dec 2026 08:00:00 GMT",
+        {"url": "https://www.arsenal.com/new", "title": "New", "published_date": "Tue, 29 Dec 2026 08:00:00 GMT",
          "raw_content": "Long text", "content": "Short"},
-        {"url": "https://example.com/old", "title": "Old", "published_date": "Sat, 26 Dec 2026 08:00:00 GMT",
+        {"url": "https://www.arsenal.com/old", "title": "Old", "published_date": "Sat, 26 Dec 2026 08:00:00 GMT",
          "raw_content": None, "content": "Short"},
+        {"url": "https://arsenal.com.example.org/copy", "title": "Copy", "published_date": "Tue, 29 Dec 2026 08:00:00 GMT",
+         "raw_content": "Old text with a new date", "content": "Short"},
     ]
 
     def post(url, **request):

@@ -65,7 +65,7 @@ The model key is worth money, so these rules protect it:
 
 ### News
 
-The page shows the official FPL news for every player in the squad and in the plans. With `TAVILY_API_KEY`, the background thread also searches for each club's press conference in the last 60 hours before a deadline, at most once every 12 hours, so one deadline needs at most 100 searches. A model lists what the manager said. The code keeps a claim only if the quote is in the article word for word, the speaker is named there, the player is one player of that club, and FPL has no newer news. The claims do not change a projection, and a visitor cannot start a search.
+The page shows the official FPL news for every player in the squad and in the plans. With `TAVILY_API_KEY`, the background thread also searches for each club's press conference in the last 60 hours before a deadline, at most once every 12 hours, so one deadline needs at most 100 searches. A model lists what the manager said. The search uses a fixed list of sites: the Premier League, its clubs and large news organisations. On 29 December 2026 the first open search returned a year-old article with a new date, and it showed B.Fernandes as ruled out next to a quote about something else. The code keeps a claim only if the quote is in the article word for word, the quote names the player, the speaker is named there, the player is one player of that club, and FPL has no newer news. The claims do not change a projection, and a visitor cannot start a search.
 
 ### Who used the page
 
