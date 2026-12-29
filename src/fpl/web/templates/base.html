@@ -5,11 +5,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="htmx-config" content='{"includeIndicatorStyles": false}'>
   <title>{% block title %}{% endblock %} | FPL agent</title>
-  <script src="/static/app.js"></script>
-  <link rel="stylesheet" href="/static/app.css">
+  <script src="/static/app.js?v={{ version }}"></script>
+  <link rel="stylesheet" href="/static/app.css?v={{ version }}">
   <script src="/static/htmx.min.js" defer></script>
 </head>
-<body hx-boost="true" hx-indicator=".topbar">
+<body hx-boost="true" hx-headers='{"X-Version": "{{ version }}"}' hx-indicator=".topbar">
 <header class="topbar wrap">
   <a class="brand" href="/team">FPL agent</a>
   <nav class="tabs" aria-label="Pages">

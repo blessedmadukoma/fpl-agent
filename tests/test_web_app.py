@@ -12,6 +12,7 @@ from fpl.live import LiveError
 from fpl.visits import Visits
 from fpl.web import app as web
 from fpl.web.app import app
+from fpl.web.templating import VERSION
 
 client = TestClient(app)
 
@@ -243,7 +244,7 @@ def test_the_calculated_view_is_only_a_part_of_the_page(site):
 
 
 def test_a_link_inside_the_site_loads_the_whole_page(site):
-    response = site().get("/history/tests", headers={"HX-Request": "true", "HX-Boosted": "true"})
+    response = site().get("/history/tests", headers={"HX-Request": "true", "HX-Boosted": "true", "X-Version": VERSION})
 
     assert "<html" in response.text
 
@@ -332,3 +333,18 @@ def test_a_known_visitor_does_not_enter_the_passcode_again(ask):
 
 def test_a_very_large_form_is_refused(ask):
     assert ask("x" * 2000).status_code == 413
+
+
+@pytest.mark.parametrize("headers", [{}, {"X-Version": "old"}])
+def test_a_tab_from_before_a_release_loads_the_whole_page(headers):
+    response = client.get("/history/tests?page=2", headers={"HX-Boosted": "true", **headers})
+
+    assert response.headers["HX-Redirect"] == "/history/tests?page=2"
+    assert response.text == ""
+
+
+def test_a_tab_with_the_current_version_swaps_the_content():
+    response = client.get("/history/tests", headers={"HX-Boosted": "true", "HX-Request": "true", "X-Version": VERSION})
+
+    assert "HX-Redirect" not in response.headers
+    assert f"app.css?v={VERSION}" in response.text

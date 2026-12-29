@@ -39,7 +39,7 @@ from fpl.web.pages import (
     RunRow,
     TeamPage,
 )
-from fpl.web.templating import STATIC_DIR, templates
+from fpl.web.templating import STATIC_DIR, VERSION, templates
 
 CSP = "default-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
 HSTS = "max-age=31536000; includeSubDomains"
@@ -95,6 +95,14 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+
+
+@app.middleware("http")
+async def reload_old_tabs(request: Request, call_next):
+    """The menu swaps only the content, so a tab from before a release would keep the old stylesheet."""
+    if "HX-Boosted" in request.headers and request.method == "GET" and request.headers.get("X-Version") != VERSION:
+        return Response(headers={"HX-Redirect": str(request.url.replace(scheme="", netloc=""))})
+    return await call_next(request)
 
 
 @app.middleware("http")
