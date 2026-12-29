@@ -22,7 +22,4 @@ def prepare_current_snapshot(settings: Settings, name: str = "ask-current") -> d
         load_odds(settings, con, settings.current_season)
         ctx, team = current_team(con, client, settings.entry_id)
 
-    return create_snapshot(
-        ctx, settings, name=name, team=team,
-        update_summary=summary, raw_paths=client.saved_raw_paths,
-    )
+    return create_snapshot(ctx, settings, name=name, team=team, update_summary=summary, raw_paths=client.saved_raw_paths)

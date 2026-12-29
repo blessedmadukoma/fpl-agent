@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 import uuid
 from dataclasses import asdict
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import pandas as pd
 
@@ -18,40 +18,20 @@ from fpl.storage import query, replace_rows, table_exists
 
 
 def save_run(con, result, model: str) -> str:
-    run_id = uuid.uuid4().hex[:12]
+    run_id, gw = uuid.uuid4().hex[:12], result.ctx.gw
     chosen, hold = result.chosen.gws[0], result.hold.gws[0]
-    row = {
-        "run_id": run_id,
-        "created_at": datetime.now(timezone.utc),
-        "season": result.ctx.season,
-        "gw": result.ctx.gw,
-        "entry_id": result.team.entry_id,
-        "model": model,
-        "gain": result.gain,
-        "threshold": result.threshold,
-        "made_transfers": result.make_transfers,
-        "buy": json.dumps(chosen.buy),
-        "sell": json.dumps(chosen.sell),
-        "xi": json.dumps(chosen.xi),
-        "captain": chosen.captain,
-        "expected_points": chosen.expected_points,
-        "hold_xi": json.dumps(hold.xi),
-        "hold_captain": hold.captain,
-        "hold_expected_points": hold.expected_points,
-        "realised_points": None,
-        "hold_realised_points": None,
-    }
-    replace_rows(con, "runs", pd.DataFrame([row]).astype({"realised_points": "float", "hold_realised_points": "float"}),
-                 run_id=run_id)
-    projections = result.ep[[result.ctx.gw]].rename(
-        columns={result.ctx.gw: "ep"}).rename_axis("element").reset_index()
-    replace_rows(con, "run_projections", projections.assign(
-        run_id=run_id, gw=result.ctx.gw), run_id=run_id)
+    replace_rows(con, "runs", pd.DataFrame([{
+        "run_id": run_id, "created_at": datetime.now(UTC), "season": result.ctx.season, "gw": gw,
+        "entry_id": result.team.entry_id, "model": model, "gain": result.gain, "threshold": result.threshold,
+        "made_transfers": result.make_transfers, "buy": json.dumps(chosen.buy), "sell": json.dumps(chosen.sell),
+        "xi": json.dumps(chosen.xi), "captain": chosen.captain, "expected_points": chosen.expected_points,
+        "hold_xi": json.dumps(hold.xi), "hold_captain": hold.captain, "hold_expected_points": hold.expected_points,
+        "realised_points": float("nan"), "hold_realised_points": float("nan")}]), run_id=run_id)
+    replace_rows(con, "run_projections", result.ep[gw].rename("ep").rename_axis("element").reset_index().assign(
+        run_id=run_id, gw=gw), run_id=run_id)
     if result.chip_decision is not None:
-        replace_rows(con, "run_chip_advice", pd.DataFrame([{
-            "run_id": run_id,
-            "decision": json.dumps(asdict(result.chip_decision)),
-        }]), run_id=run_id)
+        replace_rows(con, "run_chip_advice", pd.DataFrame([
+            {"run_id": run_id, "decision": json.dumps(asdict(result.chip_decision))}]), run_id=run_id)
     return run_id
 
 
@@ -66,8 +46,9 @@ def settle(con) -> int:
         points = query(con, "select element, total_points from player_gw where season = ? and gw = ?",
                        [run.season, run.gw]).set_index("element").total_points
 
-        def realised(xi, captain): return float(points.reindex(
-            json.loads(xi)).fillna(0).sum() + points.get(captain, 0))
+        def realised(xi, captain, points=points):
+            return float(points.reindex(json.loads(xi)).fillna(0).sum() + points.get(captain, 0))
+
         con.execute("update runs set realised_points = ?, hold_realised_points = ? where run_id = ?",
                     [realised(run.xi, run.captain), realised(run.hold_xi, run.hold_captain), run.run_id])
     return len(open_runs)

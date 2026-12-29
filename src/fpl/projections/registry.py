@@ -17,8 +17,6 @@ def build(name: str, con=None, season: str = Settings.current_season, first_gw: 
         return BASELINES[name]
     if name == "full":
         from fpl.projections.points import build as build_points
-
         previous = Settings.history_season if season == Settings.current_season else None
         return build_points(con, season, first_gw, previous)
-    raise SystemExit(
-        f"Unknown model '{name}'. Choose from: {', '.join(MODELS)}")
+    raise SystemExit(f"Unknown model '{name}'. Choose from: {', '.join(MODELS)}")

@@ -67,9 +67,7 @@ def chip_projection_gws(team: TeamState, first_gw: int) -> list[int]:
     return list(range(first_gw, min(max(ends), 38) + 1)) if ends else []
 
 
-def assess_chips(
-    ep: pd.DataFrame, players: pd.DataFrame, team: TeamState,
-) -> ChipDecision:
+def assess_chips(ep: pd.DataFrame, players: pd.DataFrame, team: TeamState) -> ChipDecision:
     """Value the supplied squad; transfer chips need additional plan review."""
     first_gw = int(ep.columns[0])
     required = chip_projection_gws(team, first_gw)
@@ -82,8 +80,7 @@ def assess_chips(
             [ChipOption(chip, name, chip in windows, windows.get(chip),
                         reason="Full-window projections are missing." if chip in windows else "Not available.")
              for chip, (name, _) in CHIPS.items()],
-            ["No chip timing decision was made from the incomplete projection window."],
-        )
+            ["No chip timing decision was made from the incomplete projection window."])
     valued = any(CHIPS[chip][1] is not None for chip in _windows(team))
     values = chip_values(ep, players, team) if valued else pd.DataFrame()
     return decide_chips(values, team, first_gw)
@@ -110,63 +107,52 @@ def decide_chips(values: pd.DataFrame, team: TeamState, first_gw: int) -> ChipDe
 
     frame = values.set_index("gw") if not values.empty else pd.DataFrame()
     gains = {}
-    choices = {}
     for chip, expiry in windows.items():
         column = CHIPS[chip][1]
         if column is None:
             continue
-        if first_gw not in frame.index or expiry not in frame.index:
+        eligible = set(range(first_gw, expiry + 1))
+        if not {first_gw, expiry} <= set(frame.index):
             raise ValueError("Chip projections must cover the current GW through expiry")
-        eligible = list(range(first_gw, expiry + 1))
-        if any(gw not in frame.index for gw in eligible):
+        if not eligible <= set(frame.index):
             raise ValueError("Chip projections contain a gap before expiry")
         if chip == "freehit" and f"freehit (GW{first_gw - 1})" in team.chips_used:
             eligible.remove(first_gw)
-        gains[chip] = {}
-        for gw in eligible:
-            gain = float(frame.at[gw, column])
-            if not math.isfinite(gain):
-                raise ValueError("Chip values must be finite")
-            gains[chip][gw] = max(0.0, gain)
-        choices[chip] = [None, *(gw for gw in eligible if gains[chip][gw] > 0)]
-
-    chips = list(choices)
-    schedules = product(*(choices[chip] for chip in chips))
+        gains[chip] = {gw: float(frame.at[gw, column]) for gw in sorted(eligible)}
+        if not all(map(math.isfinite, gains[chip].values())):
+            raise ValueError("Chip values must be finite")
+        gains[chip] = {gw: max(0.0, gain) for gw, gain in gains[chip].items()}
 
     def score(schedule):
-        total = sum(gains[chip][gw] * DECAY ** (gw - first_gw)
-                    for chip, gw in zip(chips, schedule) if gw is not None)
-        return round(total, 12), tuple(-gw if gw is not None else -39 for gw in schedule)
+        total = sum(gains[chip][gw] * DECAY ** (gw - first_gw) for chip, gw in zip(gains, schedule) if gw is not None)
+        return round(total, 12), tuple(-39 if gw is None else -gw for gw in schedule)
 
-    legal = (schedule for schedule in schedules
-             if len([gw for gw in schedule if gw is not None])
-             == len({gw for gw in schedule if gw is not None}))
-    selected = dict(zip(chips, max(legal, key=score)))
+    schedules = product(*([None, *(gw for gw, gain in gained.items() if gain > 0)] for gained in gains.values()))
+    played = ((schedule, [gw for gw in schedule if gw is not None]) for schedule in schedules)
+    selected = dict(zip(gains, max((schedule for schedule, gws_used in played if len(gws_used) == len(set(gws_used))), key=score)))
     options = []
     for chip, (name, column) in CHIPS.items():
         if chip not in windows:
             options.append(ChipOption(chip, name, False, reason="Not available."))
             continue
         if column is None:
-            options.append(ChipOption(chip, name, True, windows[chip],
-                                      reason="Manual review: Wildcard is not valued."))
+            options.append(ChipOption(chip, name, True, windows[chip], reason="Manual review: Wildcard is not valued."))
             continue
-        best = max(gains[chip], key=lambda gw: (gains[chip][gw], -gw), default=None)
-        planned = selected[chip]
-        options.append(ChipOption(
-            chip, name, True, windows[chip], gains[chip].get(first_gw),
-            best, gains[chip].get(best), planned, gains[chip].get(planned),
-            "Unavailable this GW after last GW's Free Hit." if chip == "freehit" and first_gw not in gains[chip]
-            else "Free Hit needs transfer-plan review." if chip == "freehit"
-            else "Timing uses fixed-squad projected gains.",
-        ))
+        gained, planned = gains[chip], selected[chip]
+        best = max(gained, key=lambda gw: (gained[gw], -gw), default=None)
+        reason = "Timing uses fixed-squad projected gains."
+        if chip == "freehit":
+            reason = ("Free Hit needs transfer-plan review." if first_gw in gained
+                      else "Unavailable this GW after last GW's Free Hit.")
+        options.append(ChipOption(chip, name, True, windows[chip], gained.get(first_gw), best, gained.get(best), planned,
+                                  gained.get(planned), reason))
 
     now = next((chip for chip, gw in selected.items() if gw == first_gw), None)
     if now == "freehit":
         action, reason = "review_required", "Free Hit has a projected opportunity now; review the full transfer and reversion plan before using it."
     elif now is not None:
         action, reason = "use", f"{CHIPS[now][0]} is allocated to GW{first_gw} in the projected chip schedule."
-    elif chips:
+    elif gains:
         action = "save"
         reason = ("Save the valued chips this GW; the projected schedule favours later opportunities."
                   if any(gw is not None for gw in selected.values())

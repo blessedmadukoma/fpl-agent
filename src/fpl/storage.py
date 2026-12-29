@@ -32,18 +32,13 @@ def replace_rows(con: duckdb.DuckDBPyConnection, table: str, df: pd.DataFrame, *
     Example: replace_rows(con, "player_gw", df, season="2026-27")
     Creates the table from `df` if it does not exist yet.
     """
-
     con.register("_incoming", df)
     try:
         if not table_exists(con, table):
             con.execute(f"create table {table} as select * from _incoming")
             return
-
         if keys:
-            where = " and ".join(f"{column} = ?" for column in keys)
-            con.execute(
-                f"delete from {table} where {where}", list(keys.values()))
-
+            con.execute(f"delete from {table} where {' and '.join(f'{column} = ?' for column in keys)}", list(keys.values()))
         con.execute(f"insert into {table} by name select * from _incoming")
     finally:
         con.unregister("_incoming")

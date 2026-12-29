@@ -32,55 +32,33 @@ class Recommendation:
 
     @property
     def make_transfers(self) -> bool:
-        first = self.plan.gws[0]
-        return bool(first.buy) and self.gain >= self.threshold
+        return bool(self.plan.gws[0].buy) and self.gain >= self.threshold
 
     @property
     def chosen(self) -> Plan:
         return self.plan if self.make_transfers else self.hold
 
 
-def recommend_from_projections(
-    ctx: GwContext,
-    team: TeamState,
-    ep: pd.DataFrame,
-    settings: SolverSettings,
-    threshold: float,
-    chip_ep: pd.DataFrame | None = None,
-) -> Recommendation:
+def recommend_from_projections(ctx: GwContext, team: TeamState, ep: pd.DataFrame, settings: SolverSettings, threshold: float,
+                               chip_ep: pd.DataFrame | None = None) -> Recommendation:
     """Compare transfers with holding the first GW using prepared projections."""
-    plan = optimise(ep, ctx.state, team, settings)
-    hold = optimise(ep, ctx.state, team, replace(settings, hold_first_gw=True))
-
+    plan, hold = optimise(ep, ctx.state, team, settings), optimise(ep, ctx.state, team, replace(settings, hold_first_gw=True))
     result = Recommendation(ctx, team, ep, plan, hold, threshold)
     first = result.chosen.gws[0]
-    prices = ctx.state.set_index("element").now_cost
-    original = {player.element: player for player in team.squad}
-    squad = tuple(
-        original[element] if element in original else
-        SquadPlayer(element, int(prices.at[element]), int(prices.at[element]))
-        for element in first.xi + first.bench
-    )
-    bank = team.bank + sum(team.selling_prices()[p] for p in first.sell) - sum(
-        int(prices.at[p]) for p in first.buy)
-    selected_team = replace(team, squad=squad, bank=bank,
-                            free_transfers=max(0, team.free_transfers - len(first.buy)))
-    result.chip_decision = assess_chips(
-        chip_ep if chip_ep is not None else ep, ctx.state, selected_team,
-    )
+    prices, sells_for = ctx.state.set_index("element").now_cost.astype(int), team.selling_prices()
+    owned = {player.element: player for player in team.squad}
+    after_transfers = replace(
+        team, squad=tuple(owned.get(p) or SquadPlayer(p, int(prices[p]), int(prices[p])) for p in first.xi + first.bench),
+        bank=team.bank + sum(sells_for[p] for p in first.sell) - sum(int(prices[p]) for p in first.buy),
+        free_transfers=max(0, team.free_transfers - len(first.buy)))
+    result.chip_decision = assess_chips(ep if chip_ep is None else chip_ep, ctx.state, after_transfers)
     return result
 
 
 def recommend(con, client: FplClient, entry_id: int, model: str = "shrunk_blend", horizon: int = 4,
               threshold: float = 2.0, settings: SolverSettings = SolverSettings()) -> Recommendation:
     ctx, team = current_team(con, client, entry_id)
-    gws = [g for g in range(ctx.gw, ctx.gw + horizon) if g <= 38]
-    chip_gws = chip_projection_gws(team, ctx.gw)
-    ep = horizon_table(ctx, registry.build(
-        model, con, Settings.current_season, first_gw=ctx.gw), sorted(set(gws + chip_gws)))
-
-    recommendation = recommend_from_projections(
-        ctx, team, ep[gws], settings, threshold,
-        chip_ep=ep[chip_gws] if chip_gws else None)
-
-    return recommendation
+    gws, chip_gws = list(range(ctx.gw, min(ctx.gw + horizon, 39))), chip_projection_gws(team, ctx.gw)
+    projector = registry.build(model, con, Settings.current_season, first_gw=ctx.gw)
+    ep = horizon_table(ctx, projector, sorted(set(gws + chip_gws)))
+    return recommend_from_projections(ctx, team, ep[gws], settings, threshold, chip_ep=ep[chip_gws] if chip_gws else None)

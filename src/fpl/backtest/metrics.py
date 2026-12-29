@@ -17,18 +17,13 @@ def bias(predicted: pd.Series, actual: pd.Series) -> float:
 
 def mean_rank_correlation(frame: pd.DataFrame, predicted: str, actual: str, by: str = "gw") -> float:
     """Spearman correlation within each GW, averaged over GWs (the solver ranks within a GW)."""
-    values = [
-        spearmanr(group[predicted], group[actual]).statistic
-        for _, group in frame.groupby(by)
-        if group[predicted].nunique() > 1
-    ]
-    return float(np.nanmean(values))
+    return float(np.nanmean([spearmanr(group[predicted], group[actual]).statistic for _, group in frame.groupby(by)
+                             if group[predicted].nunique() > 1]))
 
 
 def top_k(frame: pd.DataFrame, predicted: str, actual: str, k: int = 15, by: str = "gw") -> tuple[float, float]:
     """Mean projected and mean realised points of the k highest projections per GW."""
-    ranks = frame.groupby(by)[predicted].rank(ascending=False, method="first")
-    top = frame[ranks <= k]
+    top = frame[frame.groupby(by)[predicted].rank(ascending=False, method="first") <= k]
     return float(top[predicted].mean()), float(top[actual].mean())
 
 
@@ -37,5 +32,5 @@ def log_loss(probability: pd.Series, outcome: pd.Series, eps: float = 1e-4) -> f
     return float(-(outcome * np.log(p) + (1 - outcome) * np.log(1 - p)).mean())
 
 
-def brier(probability: pd.Series, outcome: pd.Series) -> float:
+def brier(probability: pd.Series | float, outcome: pd.Series) -> float:
     return float(((probability - outcome) ** 2).mean())

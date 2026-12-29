@@ -30,22 +30,16 @@ class GwContext:
 
 
 def load_context(con, season: str, gw: int) -> GwContext:
-    deadline = query(
-        con, "select deadline from events where season = ? and gw = ?", [season, gw])
-    state = query(
-        con, "select * from state where season = ? and gw = ?", [season, gw])
-    if deadline.empty or state.empty:
-        raise LookupError(
-            f"No deadline or pre-deadline state for {season} GW{gw}. Run `fpl update`.")
-    history = query(
-        con, "select * from player_gw where season = ? and gw < ? order by gw", [season, gw])
-    fixtures = query(con, "select * from fixtures where season = ?", [season])
-    teams = query(con, "select * from teams where season = ?", [season])
-    return GwContext(season, gw, deadline.deadline.iloc[0], state, history, fixtures, teams)
+    def rows(table: str, where: str = "") -> pd.DataFrame:
+        return query(con, f"select * from {table} where season = ? {where}", [season, gw] if where else [season])
+
+    event, state = rows("events", "and gw = ?"), rows("state", "and gw = ?")
+    if event.empty or state.empty:
+        raise LookupError(f"No deadline or pre-deadline state for {season} GW{gw}. Run `fpl update`.")
+    return GwContext(season, gw, event.deadline.iloc[0], state, rows("player_gw", "and gw < ? order by gw"), rows("fixtures"),
+                     rows("teams"))
 
 
 def next_gw(con, season: str = Settings.current_season) -> int:
     """The first GW that has not finished: the one you are picking a team for."""
-    events = query(
-        con, "select gw from events where season = ? and not finished order by gw", [season])
-    return int(events.gw.iloc[0])
+    return int(query(con, "select min(gw) as gw from events where season = ? and not finished", [season]).gw.iloc[0])

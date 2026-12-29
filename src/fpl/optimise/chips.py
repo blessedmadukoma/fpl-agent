@@ -14,27 +14,17 @@ from dataclasses import replace
 import pandas as pd
 
 from fpl.optimise.solver import SolverSettings, optimise
-from fpl.team_state import TeamState, free_transfers
+from fpl.team_state import TeamState
 
 
 def chip_values(ep: pd.DataFrame, players: pd.DataFrame, team: TeamState) -> pd.DataFrame:
     rows = []
-
     for gw in ep.columns:
         single = ep[[gw]]
-        own = optimise(single, players, team, SolverSettings(
-            allow_transfers=False)).gws[0]
-        free_hit_team = replace(team, free_transfers=15)
-        best = optimise(single, players, free_hit_team,
-                        SolverSettings(max_free_transfers=15)).gws[0]
-        rows.append({
-            "gw": gw,
-            "your_xi": own.expected_points,
-            "triple_captain": single.at[own.captain, gw],
-            "bench_boost": sum(single.at[p, gw] for p in own.bench),
-            "free_hit": best.expected_points - own.expected_points
-        })
-
+        own = optimise(single, players, team, SolverSettings(allow_transfers=False)).gws[0]
+        best = optimise(single, players, replace(team, free_transfers=15), SolverSettings(max_free_transfers=15)).gws[0]
+        rows.append({"gw": gw, "your_xi": own.expected_points, "triple_captain": single.at[own.captain, gw],
+                     "bench_boost": sum(single.at[p, gw] for p in own.bench), "free_hit": best.expected_points - own.expected_points})
     return pd.DataFrame(rows)
 
 

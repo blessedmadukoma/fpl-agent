@@ -9,32 +9,21 @@ from fpl.projections import minutes as mm
 
 
 def minutes_backtest(con, season: str, split_gw: int = 20, last_gw: int = 38) -> pd.DataFrame:
-    train_gws = [(season, g) for g in range(2, split_gw)]
-    test_gws = [(season, g) for g in range(split_gw, last_gw + 1)]
+    train_gws = [(season, gw) for gw in range(2, split_gw)]
     train = mm.training_rows(con, train_gws)
-    test = mm.training_rows(con, test_gws)
-    model = mm.train(con, train_gws)
-    predicted = model.predict(test)
+    test = mm.training_rows(con, [(season, gw) for gw in range(split_gw, last_gw + 1)])
+    predicted = mm.train(con, train_gws).predict(test)
 
-    def lookup(keys: list[str]) -> pd.Series:
-        rates = train.groupby(keys).played_60.mean()
-        fallback = train.groupby("started_last").played_60.mean()
-        index = pd.MultiIndex.from_frame(
-            test[keys]) if len(keys) > 1 else test[keys[0]]
-        values = rates.reindex(index).to_numpy()
-        return pd.Series(values, index=test.index).fillna(test.started_last.map(fallback))
+    def lookup(*keys: str) -> pd.Series:
+        """The mean of the training rows with the same keys, or of the ones with the same first key."""
+        rates = test[list(keys)].merge(train.groupby(list(keys)).played_60.mean().reset_index(), how="left", on=list(keys))
+        return pd.Series(rates.played_60.to_numpy(), test.index).fillna(test[keys[0]].map(train.groupby(keys[0]).played_60.mean()))
 
     candidates = [
-        ("constant rate", "60+ minutes",
-         pd.Series(train.played_60.mean(), index=test.index), test.played_60),
-        ("started last GW", "60+ minutes",
-         lookup(["started_last"]), test.played_60),
-        ("started last GW x flag", "60+ minutes",
-         lookup(["started_last", "flag"]), test.played_60),
+        ("constant rate", "60+ minutes", pd.Series(train.played_60.mean(), index=test.index), test.played_60),
+        ("started last GW", "60+ minutes", lookup("started_last"), test.played_60),
+        ("started last GW x flag", "60+ minutes", lookup("started_last", "flag"), test.played_60),
         ("minutes model", "60+ minutes", predicted.p_60, test.played_60),
-        ("minutes model", "started", predicted.p_start, test.started),
-    ]
-    return pd.DataFrame(
-        [{"model": name, "target": target, "log_loss": log_loss(
-            p, y)} for name, target, p, y in candidates]
-    ).assign(test_rows=len(test))
+        ("minutes model", "started", predicted.p_start, test.started)]
+    return pd.DataFrame({"model": name, "target": target, "log_loss": log_loss(p, y), "test_rows": len(test)}
+                        for name, target, p, y in candidates)
