@@ -56,10 +56,13 @@ class PointsModel:
         return rows.groupby("element").ep.sum().reindex(ctx.state.element, fill_value=0.0).rename("ep")
 
     def horizon(self, ctx: GwContext, gws: list[int]) -> pd.DataFrame:
-        rows = self.project(ctx, gws)
-        table = rows.pivot_table(
-            index="element", columns="gw", values="ep", aggfunc="sum")
-        return table.reindex(index=ctx.state.element, columns=gws).fillna(0.0)
+        return gw_totals(self.project(ctx, gws), ctx, gws)
+
+
+def gw_totals(rows: pd.DataFrame, ctx: GwContext, gws: list[int]) -> pd.DataFrame:
+    """Players × GWs of expected points, from one row per player per fixture."""
+    table = rows.pivot_table(index="element", columns="gw", values="ep", aggfunc="sum")
+    return table.reindex(index=ctx.state.element, columns=gws).fillna(0.0)
 
 
 def build(con, season: str, first_gw: int, previous_season: str | None) -> PointsModel:

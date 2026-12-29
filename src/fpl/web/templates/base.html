@@ -9,7 +9,7 @@
   <link rel="stylesheet" href="/static/app.css">
   <script src="/static/htmx.min.js" defer></script>
 </head>
-<body>
+<body hx-boost="true" hx-indicator=".topbar">
 <header class="topbar">
   <div class="topbar-inner">
     <a class="brand" href="/team"><span class="mark" aria-hidden="true">{% include "icons/team.svg" %}</span>FPL agent</a>

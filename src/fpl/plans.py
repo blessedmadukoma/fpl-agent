@@ -26,7 +26,7 @@ class SavedPlan:
     chosen_by: str
     plan: GameweekPlan
     actual_points: int | None = None
-    saved_at: datetime | None = None
+    saved_at: datetime = datetime.min.replace(tzinfo=UTC)
 
 
 @dataclass
@@ -47,8 +47,9 @@ class PlanGroup:
 
 @dataclass
 class LiveChoice:
-    """A choice for a real gameweek. It does not say whose team it was for."""
+    """A choice for a real gameweek. Only the owner sees whose team it was for."""
 
+    entry_id: int
     gw: int
     finished: bool
     goal: Goal
@@ -123,12 +124,13 @@ def _saved_plan(row, stats: pd.DataFrame | None) -> SavedPlan:
 
 
 def group_plans(plans: Iterable[SavedPlan]) -> list[PlanGroup]:
-    """Put equal plans together: the plan of the projection model first, then the most chosen ones."""
+    """Put equal plans together, with the newest numbers: the projection model first, then the most chosen ones."""
     groups = {}
+    for saved in sorted(plans, key=lambda saved: saved.saved_at, reverse=True):
+        groups.setdefault(_key(saved.plan), PlanGroup(saved.plan, [], saved.actual_points))
     for saved in plans:
-        group = groups.setdefault(_key(saved.plan), PlanGroup(saved.plan, [], saved.actual_points))
         if saved.chosen_by:
-            group.choices.append(saved)
+            groups[_key(saved.plan)].choices.append(saved)
     return sorted(groups.values(), key=lambda group: (
         all(saved.chosen_by != PROJECTION_MODEL for saved in group.choices),
         -len(group.choices), -group.plan.expected_points))
@@ -146,7 +148,7 @@ def live_choices(con: duckdb.DuckDBPyConnection, season: str) -> list[LiveChoice
                 chosen = {saved.chosen_by: saved for saved in week.plans if saved.chosen_by}
                 if PROJECTION_MODEL not in chosen:
                     continue
-                choices += [LiveChoice(week.gw, week.finished, goal, saved, chosen[PROJECTION_MODEL].actual_points)
+                choices += [LiveChoice(int(entry_id), week.gw, week.finished, goal, saved, chosen[PROJECTION_MODEL].actual_points)
                             for saved in chosen.values()]
     return sorted(choices, key=lambda choice: -choice.gw)
 

@@ -33,6 +33,9 @@ from fpl.fplapi import FplClient
 from fpl.ingest.current import update_current
 from fpl.ingest.history import ensure_history
 from fpl.ingest.odds import load_odds
+from fpl.news import (
+    WINDOW, PlayerNews, clubs_to_check, find_articles, known_articles, load_news, read_article, save_club,
+)
 from fpl.optimise.chip_decision import ChipOption
 from fpl.options import GameweekOptions, Goal, build_options
 from fpl.plans import (
@@ -65,6 +68,17 @@ class OwnResult:
 
 
 @dataclass
+class PlayerFlag:
+    """The official FPL news about a player who may not play."""
+
+    name: str
+    club: str
+    chance: int | None
+    news: str
+    added: datetime | None
+
+
+@dataclass
 class TeamView:
     """Everything that the team page shows."""
 
@@ -78,6 +92,8 @@ class TeamView:
     free_transfers: int
     chips: list[ChipOption]
     squad: list[SquadPlayerSchema]
+    players: dict[int, str]
+    flags: list[PlayerFlag]
     gameweeks: dict[Goal, list[SavedGameweek]]
     own_results: dict[int, OwnResult]
     models_to_ask: dict[Goal, list[str]]
@@ -114,6 +130,7 @@ class LiveTeams:
         self._seen: dict[int, datetime] = {}
         self._model_answers: Counter = Counter()
         self.choices: list[LiveChoice] = []
+        self.news: dict[int, list[PlayerNews]] = {}
 
     def run(self) -> None:
         """Show the saved views at once, then renew them for as long as the server runs."""
@@ -121,6 +138,7 @@ class LiveTeams:
         while True:
             try:
                 self.renew()
+                self.read_news()
             except Exception:
                 log.exception("The views were not renewed. The old ones stay in use.")
             time.sleep(RENEW_EVERY_S)
@@ -131,32 +149,59 @@ class LiveTeams:
         with self._turn(), connect_path(self._settings.db_path, read_only=True) as con:
             if not table_exists(con, "team_views"):
                 return
-            for row in query(con, "select seen, view from team_views").itertuples():
+            for row in query(con, "select * from team_views").itertuples():
+                self._seen[row.entry_id] = row.seen.to_pydatetime()
                 try:
-                    view = VIEW.validate_json(row.view)
+                    self._views[row.entry_id] = VIEW.validate_json(row.view)
                 except ValidationError:
-                    log.warning("A saved view comes from another version, so it is calculated again.")
-                    continue
-                self._views[view.entry_id] = view
-                self._seen[view.entry_id] = row.seen.to_pydatetime()
+                    log.warning("The view of team %d comes from another version, so it is calculated again.", row.entry_id)
             self.choices = live_choices(con, self._settings.current_season)
 
     def renew(self) -> None:
         """Load the FPL data and prepare the views again, the most recent visitors first."""
         with self._turn():
             data = self._refresh()
-        entry_ids = sorted(self._views, key=self._seen.get, reverse=True)
+        entry_ids = sorted(self._seen, key=self._seen.get, reverse=True)
         for entry_id in entry_ids[MAX_KEPT_TEAMS:]:
-            del self._views[entry_id]
+            self._forget(entry_id)
         for entry_id in entry_ids[:MAX_KEPT_TEAMS]:
             try:
                 with self._turn():
                     self._views[entry_id] = self._prepare(data, entry_id)
             except LiveError as error:
                 log.warning("Team %d is not shown any more: %s", entry_id, error)
-                del self._views[entry_id]
+                self._forget(entry_id)
         with self._turn():
             self._save()
+
+    def _forget(self, entry_id: int) -> None:
+        self._seen.pop(entry_id, None)
+        self._views.pop(entry_id, None)
+
+    def read_news(self) -> None:
+        """Read what managers say in the last 60 hours before a deadline. No visitor can start this."""
+        data, settings, season = self._data, self._settings, self._settings.current_season
+        if not (settings.tavily_api_key and settings.llm_api_key):
+            return
+        with self._turn(), connect_path(settings.db_path, read_only=True) as con:
+            players = query(con, "select element, web_name, team, news_added from state where season = ? and gw = ?",
+                            [season, data.gw])
+            clubs, known = clubs_to_check(con, season, data.gw), known_articles(con, season, data.gw)
+            self.news = load_news(con, season, data.gw)
+        if not data.deadline - WINDOW <= datetime.now(UTC) < data.deadline:
+            return
+        for club in clubs.itertuples():
+            try:
+                articles = [article for article in find_articles(settings, club.name, data.deadline) if article.url not in known]
+            except httpx.HTTPError as error:
+                log.warning("No news search for %s: %s", club.name, type(error).__name__)
+                continue
+            squad = players[players.team == club.team_id]
+            found = {article.url: (article, read_article(settings, club.name, article, squad)) for article in articles}
+            known |= set(found)
+            with self._turn(), connect(settings) as con:
+                save_club(con, season, data.gw, club.team_id, found)
+                self.news = load_news(con, season, data.gw)
 
     def ready_view(self, entry_id: int) -> TeamView | None:
         """The prepared view, without a wait."""
@@ -247,11 +292,21 @@ class LiveTeams:
         with connect_path(self._settings.db_path, read_only=True) as con:
             gameweeks = {goal: saved_gameweeks(con, entry_id, season, goal)[:RESULTS_SHOWN] for goal in get_args(Goal)}
             finished = [week.gw for week in gameweeks["season"] if week.finished]
+            shown = set(team.elements) | {player.element_id for plan in (options.plans if options else [])
+                                          for player in plan.xi + plan.bench}
+            players = query(con, """
+                select element, web_name, short_name, chance, news, news_added
+                from state join teams on teams.team_id = state.team and teams.season = state.season
+                where state.season = ? and gw = ? order by web_name""", [season, data.gw])
+            players = players[players.element.isin(shown)]
             return TeamView(
                 entry_id=entry_id, team_name=team.team_name, based_on_gw=team.based_on_gw, gw=data.gw,
                 deadline=data.deadline, as_of=data.created_at, bank_in_tenths=team.bank,
                 free_transfers=team.free_transfers, chips=options.chips if options else [],
-                squad=squad.squad_players, gameweeks=gameweeks,
+                squad=squad.squad_players, gameweeks=gameweeks, players=dict(zip(players.element, players.web_name)),
+                flags=[PlayerFlag(row.web_name, row.short_name, None if pd.isna(row.chance) else int(row.chance), row.news,
+                                  None if pd.isna(row.news_added) else row.news_added.tz_convert("UTC").to_pydatetime())
+                       for row in players[players.news != ""].itertuples()],
                 own_results={gw: self._own_result(con, data, entry_id, gw) for gw in finished},
                 models_to_ask={goal: [ADVISERS[model] for model in self._models_to_ask(con, entry_id, options, goal)]
                                if can_ask else [] for goal in get_args(Goal)})

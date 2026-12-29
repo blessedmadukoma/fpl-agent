@@ -9,6 +9,7 @@ from prometheus_client import REGISTRY
 
 from fpl.fplapi import FplUnavailable
 from fpl.live import LiveError
+from fpl.visits import Visits
 from fpl.web import app as web
 from fpl.web.app import app
 
@@ -93,6 +94,7 @@ class FakeLive:
         self.ready = ready
         self.calls = []
         self.choices = live_choices()
+        self.news = {}
 
     def ready_view(self, entry_id):
         self.calls.append(("ready", entry_id))
@@ -165,10 +167,19 @@ def test_the_bare_address_opens_the_team_page():
     assert response.headers["location"] == "/team"
 
 
-def test_team_page_starts_empty():
-    app.state.live = FakeLive()
+@pytest.fixture
+def site(monkeypatch, tmp_path):
+    """The team pages with a stand-in for the calculations."""
+    def site(live=None, owner_passcode="", **cookies):
+        app.state.live = live or FakeLive()
+        app.state.visits = Visits(tmp_path / "visits.sqlite")
+        app.state.owner_passcode = owner_passcode
+        return TestClient(app, base_url="https://testserver", cookies=cookies)
+    return site
 
-    response = client.get("/team")
+
+def test_team_page_starts_empty(site):
+    response = site().get("/team")
 
     assert "What should you do this gameweek?" in response.text
     assert app.state.live.calls == []
@@ -177,57 +188,90 @@ def test_team_page_starts_empty():
 @pytest.mark.parametrize("team_id", [
     "1234567",
     " 1234567 ",
-    "https://fantasy.premierleague.com/entry/1234567/event/17",
+    "https://fantasy.premierleague.com/en/entry/1234567/event/17",
     "fantasy.premierleague.com/en/entry/1234567/history",
 ])
-def test_team_page_accepts_a_number_or_a_link(team_id):
-    app.state.live = FakeLive(ready=True)
+def test_a_number_or_a_link_leads_to_the_address_of_the_team(site, team_id):
+    response = site(FakeLive(ready=True)).get("/team", params={"id": team_id})
 
-    response = client.get("/team", params={"id": team_id})
-
+    assert response.url.path == "/team/1234567" and not response.url.query
     assert "Example FC" in response.text
     assert app.state.live.calls == [("ready", 1234567)]
 
 
-@pytest.mark.parametrize("path", ["/team", "/team/view"])
-@pytest.mark.parametrize("team_id", ["abc", "12345678901", "-5", "1 or 2", "<script>alert(1)</script>"])
-def test_team_page_refuses_other_text(path, team_id):
-    app.state.live = FakeLive()
+@pytest.mark.parametrize("team_id, message", [
+    ("79762dc6f9e7", "79762dc6f9e7 is not a team number"),
+    ("12345678901", "Enter the number of your team"),
+    ("1 or 2", "Enter the number of your team"),
+    ("<script>alert(1)</script>", "Enter the number of your team"),
+])
+def test_team_page_explains_what_it_needs(site, team_id, message):
+    response = site().get("/team", params={"id": team_id})
 
-    response = client.get(path, params={"id": team_id})
-
-    assert "Enter the number of your team" in response.text
+    assert message in response.text
     assert "<script>alert" not in response.text
     assert app.state.live.calls == []
 
 
-def test_a_new_team_sees_a_message_while_the_page_calculates():
-    app.state.live = FakeLive()
+def test_the_browser_remembers_the_last_team(site):
+    visitor = site(FakeLive(ready=True))
+    visitor.get("/team/7")
 
-    response = client.get("/team", params={"id": "7", "goal": "week"})
+    assert visitor.get("/team", follow_redirects=False).headers["location"] == "/team/7"
+
+
+@pytest.mark.parametrize("path", ["/team/0", "/team/abc", "/team/123456789", "/team/7?goal=ignore"])
+def test_other_addresses_are_refused(site, path):
+    assert site().get(path).status_code == 422
+    assert app.state.live.calls == []
+
+
+def test_a_new_team_sees_a_message_while_the_page_calculates(site):
+    response = site().get("/team/7?goal=week")
 
     assert "Reading team 7" in response.text
-    assert 'hx-get="/team/view?id=7&amp;goal=week"' in response.text
+    assert 'hx-get="/team/7/view?goal=week"' in response.text
     assert app.state.live.calls == [("ready", 7)]
 
 
-def test_the_calculated_view_is_only_a_part_of_the_page():
-    app.state.live = FakeLive()
-
-    response = client.get("/team/view", params={"id": "7"})
+def test_the_calculated_view_is_only_a_part_of_the_page(site):
+    response = site().get("/team/7/view")
 
     assert "Example FC" in response.text
     assert "<html" not in response.text
 
 
-def test_no_get_request_can_ask_a_model():
-    app.state.live = FakeLive(ready=True)
+def test_a_link_inside_the_site_loads_the_whole_page(site):
+    response = site().get("/history/tests", headers={"HX-Request": "true", "HX-Boosted": "true"})
 
+    assert "<html" in response.text
+
+
+def test_no_get_request_can_ask_a_model(site):
+    visitor = site(FakeLive(ready=True))
     for goal in ("season", "week"):
-        client.get("/team", params={"id": "1", "goal": goal})
-        client.get("/team/view", params={"id": "1", "goal": goal})
+        visitor.get(f"/team/1?goal={goal}")
+        visitor.get(f"/team/1/view?goal={goal}")
 
     assert "ask" not in {name for name, _ in app.state.live.calls}
+    assert visitor.get("/team/1/models").status_code == 405
+
+
+def test_only_the_owner_sees_who_used_the_page(site):
+    visitor = site(FakeLive(ready=True), owner_passcode="mine")
+    visitor.get("/team/1")
+
+    assert "Example FC" not in visitor.get("/teams").text
+    assert "This passcode is not correct." in visitor.post("/teams", content="passcode=other").text
+    response = visitor.post("/teams", content="passcode=mine")
+    assert "Example FC" in response.text and "Sell Player 12, buy Player 16" in response.text
+    assert "HttpOnly" in response.headers["set-cookie"] and "Path=/teams" in response.headers["set-cookie"]
+    assert "Example FC" in visitor.get("/teams").text
+
+
+def test_the_owner_page_does_not_exist_without_a_passcode(site):
+    assert site().get("/teams").status_code == 404
+    assert site().post("/teams", content="passcode=").status_code == 404
 
 
 def count_answers(result):
@@ -238,11 +282,10 @@ def count_answers(result):
     (LiveError("Too many new teams."), "Too many new teams.", "refused"),
     (FplUnavailable("secret path"), "FPL does not answer at the moment", "fpl_down"),
 ])
-def test_team_page_explains_and_counts_a_failure(error, message, result):
-    app.state.live = FakeLive(error)
+def test_team_page_explains_and_counts_a_failure(site, error, message, result):
     before = count_answers(result)
 
-    response = client.get("/team/view", params={"id": "1"})
+    response = site(FakeLive(error)).get("/team/1/view")
 
     assert count_answers(result) == before + 1
     assert response.status_code == 200
@@ -250,54 +293,41 @@ def test_team_page_explains_and_counts_a_failure(error, message, result):
     assert "secret path" not in response.text
 
 
-def ask(passcode, goal="season", **cookies):
-    app.state.live = FakeLive()
-    visitor = TestClient(app, base_url="https://testserver", cookies=cookies)
-    body = f"passcode={passcode}" if passcode is not None else ""
-    return visitor.post(f"/team/models?id=1&goal={goal}", content=body)
+@pytest.fixture
+def ask(site):
+    def ask(passcode, goal="season", **cookies):
+        return site(**cookies).post(f"/team/1/models?goal={goal}", content=f"passcode={passcode}" if passcode is not None else "")
+    return ask
 
 
-def test_the_right_passcode_asks_the_models_and_is_kept_in_a_private_cookie():
-    response = ask("right")
+def test_the_right_passcode_asks_the_models_and_is_kept_in_a_private_cookie(ask):
+    response = ask("right", goal="week")
 
-    assert app.state.live.calls == [("ask", "season"), ("view", 1)]
-    assert "HttpOnly" in response.headers["set-cookie"]
-    assert "Secure" in response.headers["set-cookie"]
-    assert "SameSite=strict" in response.headers["set-cookie"]
+    assert app.state.live.calls == [("ask", "week"), ("view", 1)]
+    cookie = next(value for value in response.headers.get_list("set-cookie") if value.startswith("ask_passcode"))
+    assert "HttpOnly" in cookie and "Secure" in cookie and "SameSite=strict" in cookie
 
 
 @pytest.mark.parametrize("passcode", ["wrong", "", None])
-def test_no_model_is_asked_without_the_passcode(passcode):
+def test_no_model_is_asked_without_the_passcode(ask, passcode):
     response = ask(passcode)
 
     assert app.state.live.calls == [("view", 1)]
     assert "This passcode is not correct." in response.text
-    assert "set-cookie" not in response.headers
+    assert "ask_passcode" not in str(response.headers)
+    assert app.state.visits.teams()[0].questions == 0
 
 
-def test_the_models_are_asked_for_the_goal_in_view():
-    ask("right", goal="week")
-
-    assert app.state.live.calls[0] == ("ask", "week")
-
-
-def test_another_goal_is_refused():
+def test_another_goal_is_refused(ask):
     assert ask("right", goal="ignore").status_code == 422
     assert app.state.live.calls == []
 
 
-def test_a_known_visitor_does_not_enter_the_passcode_again():
+def test_a_known_visitor_does_not_enter_the_passcode_again(ask):
     ask(None, ask_passcode="right")
 
     assert app.state.live.calls == [("ask", "season"), ("view", 1)]
 
 
-def test_a_link_cannot_ask_the_models():
-    app.state.live = FakeLive()
-
-    assert client.get("/team/models", params={"id": "1"}).status_code == 405
-    assert app.state.live.calls == []
-
-
-def test_a_very_large_form_is_refused():
+def test_a_very_large_form_is_refused(ask):
     assert ask("x" * 2000).status_code == 413

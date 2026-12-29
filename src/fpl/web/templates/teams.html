@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% from "macros.html" import choice_table, local_time, note %}
+
+{% block title %}Teams{% endblock %}
+
+{% block main %}
+<header class="page-head">
+  <h1>Teams</h1>
+  <p class="lead">Who opened a team page, what each model chose for the team, and what the choice scored.</p>
+</header>
+{% if page.signed_in %}
+{% for team, choices in page.teams %}
+<details class="card visitor">
+  <summary><strong>{{ team.team_name }}</strong> <span class="meta">{{ team.visits }} visit{{ "s" if team.visits != 1 }}, {{ team.questions }} question{{ "s" if team.questions != 1 }} to the models, last seen {{ local_time(team.last_seen) }}</span></summary>
+  <p><a class="link" href="/team/{{ team.entry_id }}">Open the page of this team</a></p>
+  {% if choices %}{{ choice_table(choices) }}{% else %}<p class="empty">No plan is saved for this team yet.</p>{% endif %}
+</details>
+{% else %}
+<p class="notice">Nobody has opened a team page yet.</p>
+{% endfor %}
+{% call note() %}The log holds the public team number, the team name and the time of each visit. It holds no IP address.{% endcall %}
+{% else %}
+{% if page.error %}<p class="notice" role="alert">{{ page.error }}</p>{% endif %}
+<form class="card ask" action="/teams" method="post">
+  <label for="owner-passcode">Owner passcode</label>
+  <div class="team-entry">
+    <input id="owner-passcode" type="password" name="passcode" autocomplete="current-password" required>
+    <button class="button button-primary" type="submit">Show the teams</button>
+  </div>
+</form>
+{% endif %}
+{% endblock %}

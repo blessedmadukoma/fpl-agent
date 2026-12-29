@@ -4,12 +4,12 @@
 
 {% macro team_form() %}
 <form class="team-form" action="/team" method="get">
-  <label for="team-id">Your FPL team ID, or the link to your Points page</label>
+  <label for="team-id">Your FPL team number, or the link to your Points page</label>
   <div class="team-entry">
     <input id="team-id" type="text" name="id" value="{{ page.team_id }}" placeholder="1234567" autocomplete="off" required>
     <button class="button button-primary" type="submit">Show my plan</button>
   </div>
-  <p class="meta">On the FPL website, open Points. Your ID is the number after /entry/ in the address. You never enter a password.</p>
+  <p class="meta">On the FPL website, open Points. Your team number is after /entry/ in the address, for example 1234567. The code of letters and digits in your account does not work here. You never enter a password. The page remembers your team number and the plans, so that it can show later what they scored.</p>
 </form>
 {% endmacro %}
 
@@ -19,7 +19,7 @@
 {% else %}
 <section class="hero">
   <h1>What should you do this gameweek?</h1>
-  <p class="lead">Enter your team ID. You get one clear plan: the transfers, the captain, the chip and the line-up.</p>
+  <p class="lead">Enter your team number. You get one clear plan: the transfers, the captain, the chip and the line-up.</p>
   {{ team_form() }}
 </section>
 {% endif %}

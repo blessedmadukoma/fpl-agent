@@ -4,10 +4,12 @@ from typing import Literal
 
 from fpl.evals.export import Case, Run
 from fpl.live import TeamView
+from fpl.news import PlayerNews
 from fpl.options import Goal
 from fpl.plans import LiveChoice
+from fpl.visits import TeamVisits
 
-Tab = Literal["evals", "history", "team"]
+Tab = Literal["evals", "history", "team", "teams"]
 
 
 @dataclass
@@ -125,8 +127,19 @@ class TeamPage:
     goal: Goal = "season"
     view: TeamView | None = None
     loading: bool = False
+    news: dict[int, list[PlayerNews]] = field(default_factory=dict)
     failed_models: list[str] = field(default_factory=list)
     ask_error: str = ""
     knows_passcode: bool = False
     error: str = ""
     active: Tab = "team"
+
+
+@dataclass
+class OwnerPage:
+    """Who opened a team page, and what the models chose for each team."""
+
+    teams: list[tuple[TeamVisits, list[LiveChoice]]] = field(default_factory=list)
+    signed_in: bool = False
+    error: str = ""
+    active: Tab = "teams"

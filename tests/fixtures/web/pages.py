@@ -4,9 +4,9 @@ from datetime import UTC, datetime, timedelta
 
 from fpl.agent.schemas import MyTeamSchema, SquadPlayerSchema
 from fpl.evals.export import EXPORT_DIR, RunExport
-from fpl.live import OwnResult, TeamView
+from fpl.live import OwnResult, PlayerFlag, TeamView
 from fpl.optimise.chip_decision import ChipOption
-from fpl.options import GameweekOptions, GameweekPlan, PlanPlayer
+from fpl.options import GameweekOptions, GameweekPlan, Match, Move, MovePlayer, PlanPlayer
 from fpl.plans import LiveChoice, SavedGameweek, SavedPlan
 from fpl.team_state import TeamState
 from fpl.web.pages import (
@@ -122,6 +122,14 @@ def gameweek_plan(title="No transfer", chip=None, captain=13, buys=(), points=4.
                         captain=captain, vice_captain=14, hits=0, horizon_gain=0.0)
 
 
+def move() -> Move:
+    def player(name, opponent, points):
+        return MovePlayer(name=name, club="ARS", price=65, news=None, matches=[
+            Match(gw=gw, opponent=opponent, expected_points=points) for gw in (18, 19)])
+    return Move(sell=player("Player 12", "LIV (A)", 2.0), buy=player("Player 16", "SUN (H)", 5.0),
+                reason="Player 16 is expected to score 6.0 more points.")
+
+
 def gameweek_options(gw=18) -> GameweekOptions:
     return GameweekOptions(
         season="2026-27", gw=gw, model_choice=0, free_transfers=2,
@@ -143,7 +151,8 @@ def team_view(weeks=None, own_results=None, models=("GLM 5.4",), deadline=None) 
     return TeamView(
         entry_id=1, team_name="Example FC", based_on_gw=17, gw=18, deadline=deadline or datetime.now(UTC) + timedelta(hours=1),
         as_of=SNAPSHOT_AT, bank_in_tenths=15, free_transfers=2, chips=gameweek_options().chips,
-        squad=squad_answer().squad_players, gameweeks={"season": weeks, "week": weeks}, own_results=own_results or {},
+        squad=squad_answer().squad_players, players={number: f"Player {number}" for number in range(1, 17)},
+        flags=[PlayerFlag("Player 3", "ARS", 75, "Knee injury - 75% chance of playing", SNAPSHOT_AT)], gameweeks={"season": weeks, "week": weeks}, own_results=own_results or {},
         models_to_ask={"season": list(models), "week": list(models)})
 
 
@@ -161,9 +170,9 @@ def team_page(view=None, **fields) -> TeamPage:
 
 def live_choices() -> list[LiveChoice]:
     plan = gameweek_plan("1 transfer", buys=["Player 16"]).model_copy(update={"reason": "Player 16 has the better match."})
-    return [LiveChoice(18, False, "season", SavedPlan("GLM 5.4", plan, None, SNAPSHOT_AT), None),
-            LiveChoice(17, True, "week", SavedPlan("Projection model", gameweek_plan(), 58, SNAPSHOT_AT), 58),
-            LiveChoice(17, True, "week", SavedPlan("GLM 5.4", plan, 51, SNAPSHOT_AT), 58)]
+    return [LiveChoice(1, 18, False, "season", SavedPlan("GLM 5.4", plan, None, SNAPSHOT_AT), None),
+            LiveChoice(1, 17, True, "week", SavedPlan("Projection model", gameweek_plan(), 58, SNAPSHOT_AT), 58),
+            LiveChoice(1, 17, True, "week", SavedPlan("GLM 5.4", plan, 51, SNAPSHOT_AT), 58)]
 
 
 def live_page() -> LivePage:

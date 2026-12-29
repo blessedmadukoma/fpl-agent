@@ -1,6 +1,7 @@
 """Prepare the team views without the network: only the FPL calls and the calculations are replaced."""
 
 from collections import Counter
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 import httpx
@@ -12,6 +13,7 @@ from fpl import live
 from fpl.advisers import AdviserError
 from fpl.config import Settings
 from fpl.live import LiveError, LiveTeams
+from fpl.news import Article, PlayerNews
 from fpl.storage import connect, replace_rows
 from fpl.team_state import NoSquadYet
 
@@ -24,6 +26,13 @@ def calls(monkeypatch):
     def update_current(client, con):
         calls["refresh"] += 1
         replace_rows(con, "events", pd.DataFrame({"season": ["2026-27"], "gw": [18], "finished": [False]}), gw=18)
+        replace_rows(con, "teams", pd.DataFrame({"season": ["2026-27"], "team_id": [1], "name": ["Arsenal"],
+                                                 "short_name": ["ARS"]}), team_id=1)
+        added = pd.Timestamp("2026-12-27", tz="UTC")
+        replace_rows(con, "state", pd.DataFrame({
+            "season": "2026-27", "gw": 18, "element": range(1, 18), "web_name": [f"Player {n}" for n in range(1, 18)],
+            "team": 1, "chance": [75.0] + [None] * 16, "news": ["Knee injury"] + [""] * 15 + ["Not in a plan"],
+            "news_added": [added] * 17}), gw=18)
         return {"next_gw": 18, "next_deadline": pd.Timestamp(state["deadline"]), "finished_gws": [17]}
 
     def current_team(con, client, entry_id):
@@ -65,6 +74,12 @@ def test_only_the_first_visit_calculates(teams, calls):
         "No transfer", "No transfer", "1 transfer", "Triple Captain"]
 
 
+def test_the_view_flags_the_players_in_the_plans(teams):
+    [flag] = teams.view(1).flags
+
+    assert (flag.name, flag.club, flag.chance, flag.news) == ("Player 1", "ARS", 75, "Knee injury")
+
+
 def test_a_restart_keeps_the_views(teams, calls, settings):
     view = teams.view(1)
     restarted = LiveTeams(settings)
@@ -85,7 +100,8 @@ def test_a_view_from_another_version_is_calculated_again(teams, settings):
     restarted.load_saved()
 
     assert restarted.ready_view(1) is None
-    assert restarted.view(1)
+    restarted.renew()
+    assert restarted.ready_view(1)
 
 
 def test_an_empty_server_has_nothing_to_load(teams):
@@ -261,3 +277,62 @@ def test_the_model_answers_have_a_daily_limit(teams, models, monkeypatch):
     with pytest.raises(LiveError, match="enough questions for today"):
         teams.ask_models(2, "right", "season")
     assert len(models) == 3
+
+
+@pytest.fixture
+def press(teams, settings, monkeypatch):
+    """One article about Arsenal, with one claim about Player 1."""
+    searches = []
+    article = Article(url="https://example.com/a", title="Team news", published_at=datetime.now(UTC), text="He is out.")
+    claim = PlayerNews(element_id=1, claim="ruled_out", speaker="Mikel Arteta", quote="He is out.", url=article.url,
+                       published_at=article.published_at)
+
+    def find_articles(settings, club, deadline):
+        searches.append(club)
+        return [article]
+
+    monkeypatch.setattr(live, "find_articles", find_articles)
+    monkeypatch.setattr(live, "read_article", lambda settings, club, article, players: [claim])
+    teams._settings = replace(settings, tavily_api_key="key")
+    return searches
+
+
+def test_the_press_news_is_read_twice_a_day_at_most(teams, press):
+    teams.renew()
+    teams.read_news()
+    teams.read_news()
+
+    assert press == ["Arsenal"]
+    assert teams.news[1][0].quote == "He is out."
+
+
+def test_no_news_search_outside_the_last_days_before_the_deadline(teams, calls, press):
+    for deadline in (datetime.now(UTC) + timedelta(days=4), datetime.now(UTC) - timedelta(minutes=1)):
+        calls.state["deadline"] = deadline
+        teams.renew()
+        teams.read_news()
+
+    assert press == []
+
+
+def test_a_failed_search_is_tried_again(teams, press, monkeypatch):
+    working = live.find_articles
+
+    def broken(settings, club, deadline):
+        raise http_error(500)
+
+    monkeypatch.setattr(live, "find_articles", broken)
+    teams.renew()
+    teams.read_news()
+    monkeypatch.setattr(live, "find_articles", working)
+    teams.read_news()
+
+    assert press == ["Arsenal"]
+
+
+def test_no_key_means_no_search(teams, press, settings):
+    teams._settings = settings
+    teams.renew()
+    teams.read_news()
+
+    assert press == [] and teams.news == {}

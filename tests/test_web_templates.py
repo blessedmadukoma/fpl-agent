@@ -5,9 +5,10 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from fixtures.web.pages import (
-    answer_page, evals_page, finished_view, gameweek_plan, history_page, live_page, saved_week, team_page, team_view,
+    answer_page, evals_page, finished_view, gameweek_plan, history_page, live_page, move, saved_week, team_page, team_view,
 )
 
+from fpl.news import PlayerNews
 from fpl.plans import SavedPlan
 from fpl.web.templating import templates
 
@@ -83,6 +84,25 @@ def test_only_the_chosen_goal_is_visible_at_first():
     assert 'data-goal="week">' in html
 
 
+def test_a_transfer_shows_the_matches_and_the_reason():
+    plan = gameweek_plan(buys=["Player 16"]).model_copy(update={"moves": [move()]})
+    html = render("team_view.html", team_page(team_view([saved_week(plans=[SavedPlan("Projection model", plan)])])))
+
+    assert "Player 16 is expected to score 6.0 more points." in html
+    assert "LIV (A)" in html and "SUN (H)" in html
+    assert "<strong>10.0</strong>" in html
+
+
+def test_a_manager_quote_shows_its_source():
+    quote = PlayerNews(element_id=3, claim="ruled_out", speaker="A Manager", quote="<b>He is out.</b>",
+                       url="https://example.com/team-news", published_at=datetime.now(UTC))
+    html = render("team_view.html", team_page(news={3: [quote], 99: [quote]}))
+
+    assert "Ruled out" in html and "A Manager" in html
+    assert html.count("&lt;b&gt;He is out.&lt;/b&gt;") == 1
+    assert 'href="https://example.com/team-news"' in html and ">example.com</a>" in html
+
+
 def test_team_page_shows_the_squad_and_the_injury_news():
     html = render("team_view.html", team_page())
 
@@ -135,7 +155,7 @@ def test_the_line_up_is_a_pitch_and_a_list():
     season = html[html.index('data-goal="season"'):html.index('data-goal="week"')]
 
     assert season.count('class="shirt-name"') == 15
-    assert season.count("LEE (A)") == 30
+    assert season.count("LEE (A)") == 2 * 15 + len(["captain", "vice-captain"])
     assert "Player 13 (C)" in season and "Player 14 (V)" in season
 
 

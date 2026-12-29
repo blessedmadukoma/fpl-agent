@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "macros.html" import action, local_time %}
+{% from "macros.html" import choice_table, note %}
 
 {% block title %}History{% endblock %}
 
@@ -13,22 +13,8 @@
   <a href="/history/tests">Test questions</a>
 </nav>
 {% if page.choices %}
-<div class="card card-table">
-  <table class="live-history">
-    <thead><tr><th scope="col">Gameweek</th><th scope="col">Model and choice</th><th scope="col" class="number">Expected</th><th scope="col" class="number">Real</th></tr></thead>
-    <tbody>
-      {% for choice in page.choices %}
-      <tr>
-        <td class="when"><strong>GW{{ choice.gw }}</strong><span class="meta">{{ local_time(choice.saved.saved_at) }}</span></td>
-        <td><p class="meta">{{ choice.saved.chosen_by }} · {{ "for the season" if choice.goal == "season" else "for GW" ~ choice.gw ~ " only" }}</p><p><strong>{{ action(choice.saved.plan) }}</strong></p>{% if choice.saved.plan.reason %}<p class="quiet">{{ choice.saved.plan.reason }}</p>{% endif %}</td>
-        <td class="number">{{ "%.1f"|format(choice.saved.plan.expected_points) }}</td>
-        <td class="number">{% if choice.finished %}<strong>{{ choice.saved.actual_points }}</strong>{% else %}<span class="none">after GW{{ choice.gw }}</span>{% endif %}</td>
-      </tr>
-      {% endfor %}
-    </tbody>
-  </table>
-</div>
-<p class="meta">Real points do not include automatic substitutions. The page does not say whose team a choice was for.</p>
+<div class="card card-table">{{ choice_table(page.choices) }}</div>
+{% call note() %}Real points do not include automatic substitutions. This page does not say whose team a choice was for.{% endcall %}
 {% else %}
 <p class="notice">No choice is saved yet. Open a team before a deadline to save the first one.</p>
 {% endif %}

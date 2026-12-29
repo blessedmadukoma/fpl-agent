@@ -2,13 +2,11 @@
 
 from __future__ import annotations
 
-import json
-
 import httpx
 from pydantic import BaseModel, ValidationError
 
 from fpl.config import Settings
-from fpl.options import HORIZON, GameweekOptions, GameweekPlan, Goal, PlanPlayer
+from fpl.options import HORIZON, GameweekOptions, GameweekPlan, Goal, MovePlayer, PlanPlayer
 
 ADVISERS = {"kimi-k3.1-pro": "Kimi K3.1 Pro", "deepseek-v4.1-flash:1214": "DeepSeek V4.1 Flash", "glm-5.4": "GLM 5.4"}
 TIMEOUT_S = 120
@@ -27,7 +25,7 @@ Decide first if a chip must be played now. A plan with a chip in its name plays 
 plan keeps all chips. Use only the facts below. Do not use memory for facts about players.
 
 Reply with one JSON object and nothing else:
-{{"plan": "A", "captain": "name", "vice_captain": "name", "reason": "at most 40 words, with the reason to play or keep the chips"}}
+{{"plan": "A", "captain": "name", "vice_captain": "name", "reason": "at most 50 words: why this plan, with the opponents that matter, and why to play or keep the chips"}}
 The reader does not see the letters, so name a plan by its title in the reason.
 The captain and the vice-captain must start in the plan that you choose."""
 
@@ -44,18 +42,25 @@ class Choice(BaseModel):
 
 
 def ask(settings: Settings, model: str, options: GameweekOptions, goal: Goal) -> GameweekPlan:
+    return read_choice(ask_json(settings, model, prompt(options, goal)), options)
+
+
+def ask_json(settings: Settings, model: str, question: str) -> str:
+    """Send one question and return the JSON object in the answer."""
     try:
         response = httpx.post(
             f"{settings.llm_base_url.rstrip('/')}/chat/completions",
             headers={"Authorization": f"Bearer {settings.llm_api_key}"},
-            json={"model": model, "temperature": settings.temperature,
-                  "messages": [{"role": "user", "content": prompt(options, goal)}]},
+            json={"model": model, "temperature": settings.temperature, "messages": [{"role": "user", "content": question}]},
             timeout=TIMEOUT_S,
         )
         response.raise_for_status()
-        return read_choice(response.json()["choices"][0]["message"]["content"], options)
+        text = response.json()["choices"][0]["message"]["content"]
+        return text[text.index("{"):text.rindex("}") + 1]
     except httpx.HTTPError as error:
         raise AdviserError(f"{type(error).__name__} from {model}") from error
+    except ValueError as error:
+        raise AdviserError(f"No JSON from {model}") from error
 
 
 def prompt(options: GameweekOptions, goal: Goal) -> str:
@@ -71,8 +76,8 @@ def prompt(options: GameweekOptions, goal: Goal) -> str:
 
 def read_choice(text: str, options: GameweekOptions) -> GameweekPlan:
     try:
-        choice = Choice.model_validate(json.loads(text[text.index("{"):text.rindex("}") + 1]))
-    except (ValueError, ValidationError) as error:
+        choice = Choice.model_validate_json(text)
+    except ValidationError as error:
         raise AdviserError("The answer is not the JSON that was asked for") from error
 
     plan = _letters(options).get(choice.plan.strip().upper())
@@ -96,13 +101,21 @@ def _describe(letter: str, plan: GameweekPlan, gw: int) -> str:
     if plan.chip == "freehit":
         lines.append("The normal squad comes back next gameweek. Free transfers are kept.")
     elif plan.buys:
-        lines.append(f"Sell {', '.join(plan.sells)}. Buy {', '.join(plan.buys)}. "
-                     f"Gain against no transfer, GW{gw} to GW{min(gw + HORIZON - 1, 38)}: {plan.horizon_gain:.1f} points.")
+        lines += [f"Sell {_matches(move.sell)}. Buy {_matches(move.buy)}." for move in plan.moves]
+        lines.append(f"Gain against no transfer, GW{gw} to GW{min(gw + HORIZON - 1, 38)}: {plan.horizon_gain:.1f} points.")
     lines.append(f"Starts: {', '.join(map(_player, plan.xi))}.")
     lines.append(f"Bench, in order: {', '.join(map(_player, plan.bench))}.")
     return "\n".join(lines)
 
 
+def _matches(player: MovePlayer) -> str:
+    matches = ", ".join(f"GW{match.gw} {match.opponent} {match.expected_points:.1f}" for match in player.matches)
+    return f"{player.name} ({player.club}: {matches}{_news(player)})"
+
+
 def _player(player: PlanPlayer) -> str:
-    news = f", {player.news}" if player.news else ""
-    return f"{player.name} ({player.club}, {player.position}, {player.expected_points:.1f}{news})"
+    return f"{player.name} ({player.club}, {player.position}, {player.fixture}, {player.expected_points:.1f}{_news(player)})"
+
+
+def _news(player: PlanPlayer | MovePlayer) -> str:
+    return f", {player.news}" if player.news else ""

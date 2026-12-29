@@ -1,4 +1,4 @@
-{% from "macros.html" import action, badge, chip_name, goal_tabs, local_time -%}
+{% from "macros.html" import action, badge, chip_name, goal_tabs, local_time, note -%}
 {% set view = page.view -%}
 
 {% macro money(tenths) %}£{{ "%.1f"|format(tenths / 10) }}m{% endmacro %}
@@ -33,15 +33,35 @@
 </table>
 {% endmacro %}
 
+{% macro armband(label, player) %}<div><dt>{{ label }}</dt><dd>{{ player.name }} <span class="quiet">{{ player.fixture }}, {{ "%.1f"|format(player.expected_points) }} points{% if label == "Captain" %} before they double{% endif %}</span></dd></div>{% endmacro %}
+
+{% macro move_row(label, player) %}
+<tr class="move-{{ label|lower }}"><th scope="row"><span class="move-label">{{ label }}</span> {{ player.name }} <span class="club">{{ player.club }} · {{ money(player.price) }}</span></th>
+  {%- for match in player.matches %}<td class="number"><span class="move-match">{{ match.opponent }}</span> {{ "%.1f"|format(match.expected_points) }}</td>{% endfor %}
+  <td class="number"><strong>{{ "%.1f"|format(player.expected_points) }}</strong></td></tr>
+{% endmacro %}
+
+{% macro move_card(move) %}
+<div class="move">
+  <div class="table-scroll"><table>
+    <thead><tr><th scope="col">Transfer</th>{% for match in move.buy.matches %}<th scope="col" class="number">GW{{ match.gw }}</th>{% endfor %}<th scope="col" class="number">Total</th></tr></thead>
+    <tbody>{{ move_row("Sell", move.sell) }}{{ move_row("Buy", move.buy) }}</tbody>
+  </table></div>
+  <p>{{ move.reason }}{% if move.sell.news %} News about {{ move.sell.name }}: {{ move.sell.news }}.{% endif %}{% if move.buy.news %} News about {{ move.buy.name }}: {{ move.buy.news }}.{% endif %}</p>
+</div>
+{% endmacro %}
+
 {% macro plan_details(plan, choices) %}
 <dl class="facts">
-  <div><dt>Captain</dt><dd>{{ plan.player(plan.captain).name }} <span class="quiet">vice {{ plan.player(plan.vice_captain).name }}</span></dd></div>
+  {{ armband("Captain", plan.player(plan.captain)) }}
+  {{ armband("Vice", plan.player(plan.vice_captain)) }}
   <div><dt>Transfers</dt><dd>
     {%- if plan.chip == "freehit" %}<span class="quiet">A new squad for this gameweek only. Your own squad comes back after it.</span>
-    {%- elif plan.buys %}<span class="moves"><span class="quiet">Sell</span> {{ plan.sells|join(", ") }}</span><span class="moves"><span class="quiet">Buy</span> {{ plan.buys|join(", ") }}</span>
+    {%- elif plan.buys %}{{ plan.buys|length }} in, {{ plan.sells|length }} out
     {%- else %}None{% endif %}</dd></div>
   {% if plan.chip or plan.chips_kept %}<div><dt>Chip</dt><dd>{% if plan.chip %}Play {{ chip_name(plan.chip) }}{% else %}None{% endif %}{% if plan.chips_kept %} <span class="quiet">keep {{ plan.chips_kept|join(", ") }}</span>{% endif %}</dd></div>{% endif %}
 </dl>
+{% for move in plan.moves if plan.chip != "freehit" %}{{ move_card(move) }}{% endfor %}
 {% for saved in choices if saved.plan.reason %}
 <div class="reason"><p class="reason-by">Why {{ saved.chosen_by }} chose it</p><p>{{ saved.plan.reason }}</p></div>
 {% endfor %}
@@ -49,7 +69,7 @@
 
 {% macro ask_form(goal) %}
 {% set names = view.models_to_ask[goal] %}
-{% set link = "/team/models?" ~ {"id": page.team_id, "goal": goal}|urlencode %}
+{% set link = "/team/" ~ page.team_id ~ "/models?goal=" ~ goal %}
 <form class="card ask" action="{{ link }}" method="post" hx-post="{{ link }}" hx-target="#team" hx-swap="outerHTML" hx-disabled-elt="find button">
   <h3>Ask the AI models</h3>
   <p class="meta">{{ names|join(", ") }}: each one chooses a plan and says why. This is the only button that uses AI. It costs money, so it needs a passcode and works once a day for each goal.</p>
@@ -80,16 +100,16 @@
       </tbody>
     </table>
   </div>
-  <p class="meta">Your team shows the official FPL points after transfer costs. The other columns do not include automatic substitutions.</p>
+  {% call note() %}Your team shows the official FPL points after transfer costs. The other columns do not include automatic substitutions.{% endcall %}
 </section>
 {% endif %}
 {% endmacro %}
 
-<div class="team" id="team"{% if view %} data-team-id="{{ view.entry_id }}"{% endif %}>
+<div class="team" id="team">
 {% if page.error %}
 <p class="notice" role="alert">{{ page.error }}</p>
 {% elif page.loading %}
-<section class="card loading" role="status" hx-get="/team/view?{{ {"id": page.team_id, "goal": page.goal}|urlencode }}" hx-trigger="load" hx-target="#team" hx-swap="outerHTML">
+<section class="card loading" role="status" hx-get="/team/{{ page.team_id }}/view?goal={{ page.goal }}" hx-trigger="load" hx-target="#team" hx-swap="outerHTML">
   <span class="spinner" aria-hidden="true"></span>
   <div>
     <h2>Reading team {{ page.team_id }}</h2>
@@ -164,7 +184,26 @@
 {% endfor %}
 
 <section class="card">
+  <h2>News about these players</h2>
+  {% set press = view.players|select("in", page.news)|list %}
+  {% if view.flags or press %}
+  <ul class="news">
+    {% for flag in view.flags %}
+    <li><p>{{ badge("danger" if flag.chance == 0 else "warning", "Out" if flag.chance == 0 else (flag.chance ~ "% chance" if flag.chance else "Check")) }} <strong>{{ flag.name }}</strong> <span class="club">{{ flag.club }}</span></p><p>{{ flag.news }}. <span class="meta">FPL{% if flag.added %}, {{ local_time(flag.added) }}{% endif %}</span></p></li>
+    {% endfor %}
+    {% for element in press %}{% for item in page.news[element] %}
+    <li><p>{{ badge("danger" if item.claim == "ruled_out" else ("success" if item.claim in ["available", "expected_start", "back_in_training"] else "warning"), item.claim|replace("_", " ")|capitalize) }} <strong>{{ view.players[element] }}</strong></p><p>“{{ item.quote }}” <span class="meta">{{ item.speaker }}, <a class="link" href="{{ item.url }}" target="_blank" rel="noopener noreferrer">{{ item.url.split("/")[2] }}</a>, {{ local_time(item.published_at) }}</span></p></li>
+    {% endfor %}{% endfor %}
+  </ul>
+  {% else %}
+  <p>FPL reports no injury, doubt or suspension for the players in your squad and in these plans.</p>
+  {% endif %}
+  {% if not view.locked %}{% call note("warning") %}Look at the news again just before the deadline. This page has the FPL data from {{ local_time(view.as_of) }}.{% endcall %}{% endif %}
+</section>
+
+<section class="card">
   <h2>Your squad</h2>
+  {% call note("warning") %}This is your GW{{ view.based_on_gw }} squad, with the transfers that FPL has published. FPL shows a squad only after a deadline, so a transfer that you made since then is missing here.{% endcall %}
   <dl class="squad-facts">
     <div><dt>In the bank</dt><dd>{{ money(view.bank_in_tenths) }}</dd></div>
     <div><dt>Free transfers</dt><dd>{{ view.free_transfers }}</dd></div>
@@ -188,6 +227,6 @@
   </details>
 </section>
 
-<p class="meta">Expected points are estimates from FPL data and bookmaker odds. FPL shows a squad only after a deadline, so this is your GW{{ view.based_on_gw }} squad plus the transfers that FPL has published. Check the injury news before you act.</p>
+{% call note() %}Expected points are estimates from FPL data and bookmaker odds. They are not a promise.{% endcall %}
 {% endif %}
 </div>

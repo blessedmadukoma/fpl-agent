@@ -57,3 +57,25 @@
   <button type="button" data-goal-tab="week" aria-pressed="{{ "true" if selected == "week" else "false" }}">{{ week_label }}</button>
 </div>
 {%- endmacro %}
+
+{% macro note(tone="info") -%}
+<div class="note note-{{ tone }}"><span class="note-mark" aria-hidden="true">{{ "!" if tone == "warning" else "i" }}</span><p><strong class="visually-hidden">{{ "Warning" if tone == "warning" else "Note" }}: </strong>{{ caller() }}</p></div>
+{%- endmacro %}
+
+{% macro choice_rows(choices) -%}
+{% for choice in choices %}
+<tr>
+  <td class="when"><strong>GW{{ choice.gw }}</strong><span class="meta">{{ local_time(choice.saved.saved_at) }}</span></td>
+  <td><p class="meta">{{ choice.saved.chosen_by }} · {{ "for the season" if choice.goal == "season" else "for GW" ~ choice.gw ~ " only" }}</p><p><strong>{{ action(choice.saved.plan) }}</strong></p>{% if choice.saved.plan.reason %}<p class="quiet">{{ choice.saved.plan.reason }}</p>{% endif %}</td>
+  <td class="number">{{ "%.1f"|format(choice.saved.plan.expected_points) }}</td>
+  <td class="number">{% if choice.finished %}<strong>{{ choice.saved.actual_points }}</strong>{% else %}<span class="none">after GW{{ choice.gw }}</span>{% endif %}</td>
+</tr>
+{% endfor %}
+{%- endmacro %}
+
+{% macro choice_table(choices) -%}
+<table class="live-history">
+  <thead><tr><th scope="col">Gameweek</th><th scope="col">Model and choice</th><th scope="col" class="number">Expected</th><th scope="col" class="number">Real</th></tr></thead>
+  <tbody>{{ choice_rows(choices) }}</tbody>
+</table>
+{%- endmacro %}

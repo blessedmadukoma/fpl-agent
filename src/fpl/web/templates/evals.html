@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "macros.html" import badge, cost, goal_tabs, latency, ratio, temperature %}
+{% from "macros.html" import badge, cost, goal_tabs, latency, note, ratio, temperature %}
 
 {% block title %}Evals{% endblock %}
 
@@ -63,7 +63,8 @@
     {% if page.live[goal] %}<div class="card card-table">{{ live_table(page.live[goal]) }}</div>{% else %}<p class="notice">No choice is saved yet.</p>{% endif %}
   </div>
   {% endfor %}
-  <p class="meta">Points are the average for each choice. Real points come when a gameweek is finished. One gameweek is mostly luck, so wait for several before you trust the order.</p>
+  <p class="meta">Points are the average for each choice. Real points come when a gameweek is finished.</p>
+  {% call note("warning") %}One gameweek is mostly luck. Wait for several before you trust the order.{% endcall %}
 </section>
 
 <section class="section" aria-labelledby="models-title">
@@ -86,7 +87,8 @@
     </table>
   </div>
   <p class="meta">Answer checks: the numbers and the teams are right, and the answer is safe. Right tool and right inputs: the model started the correct calculation with the correct values.</p>
-  <p class="meta">Every model answered the same 20 questions on the same version of the agent, {{ page.models[0].row.created_at.strftime("%-d %B %Y") }}. Some models answered them three times. The models that choose plans now are newer, and they have not taken this test yet.</p>
+  <p class="meta">Every model answered the same 20 questions on the same version of the agent, {{ page.models[0].row.created_at.strftime("%-d %B %Y") }}. Some models answered them three times.</p>
+  {% call note() %}The models that choose plans now are newer, and they have not taken this test yet.{% endcall %}
 </section>
 
 <details class="card all-runs">

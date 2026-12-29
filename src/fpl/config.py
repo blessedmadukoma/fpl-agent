@@ -33,6 +33,8 @@ class Settings:
     llm_base_url: str = DEFAULT_BASE_URLS["ollama"]
     temperature: float = 0.0
     ask_passcode: str = ""
+    owner_passcode: str = ""
+    tavily_api_key: str = ""
 
     langfuse_public_key: str = ""
     langfuse_secret_key: str = ""
@@ -105,6 +107,8 @@ def load_settings() -> Settings:
         llm_model=llm_model,
         temperature=float(temperature) if temperature else 0.0,
         ask_passcode=os.getenv("ASK_PASSCODE", "").strip(),
+        owner_passcode=os.getenv("OWNER_PASSCODE", "").strip(),
+        tavily_api_key=os.getenv("TAVILY_API_KEY", "").strip(),
         langfuse_base_url=langfuse_base_url,
         langfuse_public_key=langfuse_public_key,
         langfuse_secret_key=langfuse_secret_key,

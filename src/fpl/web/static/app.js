@@ -21,10 +21,7 @@ function press(buttons, isPressed) {
 function showGoal(goal) {
   for (const section of document.querySelectorAll("[data-goal]")) section.hidden = section.dataset.goal !== goal;
   press(document.querySelectorAll("[data-goal-tab]"), (button) => button.dataset.goalTab === goal);
-  const address = new URL(location);
-  if (!address.searchParams.has("id")) return;
-  address.searchParams.set("goal", goal);
-  history.replaceState(history.state, "", address);
+  if (location.pathname.startsWith("/team/")) history.replaceState(history.state, "", `?goal=${goal}`);
 }
 
 function showPlan(button) {
@@ -46,18 +43,11 @@ function useLocalTime(times) {
 function prepare(element) {
   useLocalTime(element.querySelectorAll("time"));
   showLineup(load("lineup") || "pitch");
-  const team = document.querySelector("[data-team-id]");
-  if (team) store("team", team.dataset.teamId);
 }
 
 if (load("theme")) root.dataset.theme = load("theme");
 
-document.addEventListener("DOMContentLoaded", () => {
-  prepare(document);
-  const input = document.querySelector("#team-id");
-  if (input && !input.value) input.value = load("team") || "";
-});
-
+document.addEventListener("DOMContentLoaded", () => prepare(document));
 document.addEventListener("htmx:afterSwap", () => prepare(document.querySelector("main")));
 
 document.addEventListener("click", (event) => {

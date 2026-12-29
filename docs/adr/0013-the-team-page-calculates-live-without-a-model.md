@@ -63,6 +63,14 @@ The model key is worth money, so these rules protect it:
 - `src/fpl/web/app.py` › `request_deploy`
   - GitHub calls this address after a push. The container writes one empty file, and a systemd path unit on the server starts `deploy/update.sh`. The container needs no access to Docker, so a stolen secret can only make the server look at main again.
 
+### News
+
+The page shows the official FPL news for every player in the squad and in the plans. With `TAVILY_API_KEY`, the background thread also searches for each club's press conference in the last 60 hours before a deadline, at most once every 12 hours, so one deadline needs at most 100 searches. A model lists what the manager said. The code keeps a claim only if the quote is in the article word for word, the speaker is named there, the player is one player of that club, and FPL has no newer news. The claims do not change a projection, and a visitor cannot start a search.
+
+### Who used the page
+
+`visits.sqlite` holds the public team number, the team name, the action and the time. It holds no IP address. Only `/teams` shows it, behind its own passcode, because friends can have the passcode for the models. The team page tells visitors that it remembers the team number.
+
 ## Consequences
 
 - The service must run as one process. A second process needs its own data folder.

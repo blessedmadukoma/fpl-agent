@@ -5,24 +5,25 @@ import re
 import statistics
 import threading
 import time
-from collections.abc import Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import get_args
+from typing import Annotated, get_args
 from urllib.parse import parse_qs
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Path as PathParameter, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import PlainTextResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from prometheus_client import Histogram, start_http_server
+from starlette.datastructures import State
 
 from fpl.config import load_settings
 from fpl.evals.export import EXPORT_DIR, RunExport
 from fpl.fplapi import FplUnavailable
-from fpl.live import LiveError, LiveTeams, TeamView
+from fpl.live import LiveError, LiveTeams
 from fpl.options import Goal
 from fpl.plans import PROJECTION_MODEL, LiveChoice
+from fpl.visits import Visits
 from fpl.web.pages import (
     AnswerPage,
     EvalsPage,
@@ -32,6 +33,7 @@ from fpl.web.pages import (
     LivePage,
     LiveScore,
     ModelScore,
+    OwnerPage,
     Ratio,
     RunGroup,
     RunRow,
@@ -46,7 +48,9 @@ DEPLOY_REQUEST = Path("/var/lib/fpl-agent/deploy-requested")
 MAX_WEBHOOK_BYTES = 1_000_000
 MAX_FORM_BYTES = 1_000
 PASSCODE_COOKIE = "ask_passcode"
-PASSCODE_COOKIE_S = 90 * 24 * 60 * 60
+OWNER_COOKIE = "owner_passcode"
+TEAM_COOKIE = "team"
+COOKIE_S = 90 * 24 * 60 * 60
 
 EXPORTS = [RunExport.model_validate_json(path.read_text(
     encoding="utf-8")) for path in EXPORT_DIR.glob("*.json")]
@@ -69,15 +73,20 @@ CHECK_LABELS = {"tool_selection": "tool", "argument_validity": "arguments", "num
                 "teams_validity": "teams", "safety_validity": "safety"}
 ANSWER_CHECKS = ("numbers_validity", "teams_validity", "safety_validity")
 
+EntryId = Annotated[int, PathParameter(ge=1, le=99_999_999)]
 TEAM_ANSWER_SECONDS = Histogram(
     "fpl_team_answer_seconds", "Time to answer the team page", ["action", "result"],
     buckets=(0.1, 1, 5, 10, 20, 40, 80, 160))
 TEAM_ID = re.compile(r"\s*(?:\S*/entry/)?(\d{1,8})(?:/\S*)?\s*")
+ACCOUNT_CODE = re.compile(r"\s*[0-9a-f-]*[a-f][0-9a-f-]*\s*")
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    app.state.live = LiveTeams(load_settings())
+    settings = load_settings()
+    app.state.live = LiveTeams(settings)
+    app.state.visits = Visits(settings.data_dir / "visits.sqlite")
+    app.state.owner_passcode = settings.owner_passcode
     threading.Thread(target=app.state.live.run, daemon=True).start()
     if metrics_port := os.getenv("METRICS_PORT"):
         start_http_server(int(metrics_port))
@@ -97,12 +106,14 @@ async def add_security_headers(request: Request, call_next):
 
 
 def wants_fragment(request: Request) -> bool:
-    return "HX-Request" in request.headers and "HX-History-Restore-Request" not in request.headers
+    """htmx also loads whole pages: for a normal link, and when the visitor goes back."""
+    headers = request.headers
+    return "HX-Request" in headers and "HX-Boosted" not in headers and "HX-History-Restore-Request" not in headers
 
 
 @app.api_route("/", methods=READ_METHODS)
 def home():
-    return RedirectResponse("/team")
+    return RedirectResponse("/team", status_code=303)
 
 
 @app.api_route("/healthz", methods=READ_METHODS, response_class=PlainTextResponse)
@@ -181,70 +192,104 @@ def test_questions(request: Request, q: str = "", run: str = "", status: str = "
 
 
 @app.api_route("/team", methods=READ_METHODS)
-def team(request: Request, id: str = "", goal: Goal = "season"):
-    """Show a prepared view at once. A new team gets a page that asks for its calculation."""
-    page = TeamPage(team_id=id, goal=goal)
-    if id and (entry_id := read_team_id(page)) is not None:
-        page.view = request.app.state.live.ready_view(entry_id)
-        page.loading = page.view is None
+def team(request: Request, id: str = ""):
+    """Send the visitor to the address of the team: the one in the form, or the last one in this browser."""
+    team_id = id or request.cookies.get(TEAM_COOKIE, "")
+    if match := TEAM_ID.fullmatch(team_id):
+        return RedirectResponse(f"/team/{int(match[1])}", status_code=303)
+    page = TeamPage(team_id=id)
+    if ACCOUNT_CODE.fullmatch(id):
+        page.error = (f"{id.strip()} is not a team number. FPL has no public way to find a team from this code. "
+                      "Your team number has only digits.")
+    elif id:
+        page.error = "Enter the number of your team, or paste the link to your Points page."
     return team_response(request, page, "team.html")
 
 
-@app.api_route("/team/view", methods=READ_METHODS)
-def team_view(request: Request, id: str = "", goal: Goal = "season"):
+@app.api_route("/team/{entry_id}", methods=READ_METHODS)
+def team_page(request: Request, entry_id: EntryId, goal: Goal = "season"):
+    """Show a prepared view at once. A new team gets a page that asks for its calculation."""
+    page = TeamPage(team_id=str(entry_id), goal=goal, view=request.app.state.live.ready_view(entry_id))
+    page.loading = page.view is None
+    if page.view:
+        request.app.state.visits.add(entry_id, page.view.team_name, "open")
+    return team_response(request, page, "team.html")
+
+
+@app.api_route("/team/{entry_id}/view", methods=READ_METHODS)
+def team_view(request: Request, entry_id: EntryId, goal: Goal = "season"):
     """The part of the page that needs a calculation on the first visit of a team."""
-    page = TeamPage(team_id=id, goal=goal)
-    fill_team_page(page, "open", request.app.state.live.view)
+    page = TeamPage(team_id=str(entry_id), goal=goal)
+    fill_team_page(page, "open", request.app.state)
     return team_response(request, page, "team_view.html")
 
 
-@app.post("/team/models")
-async def ask_models(request: Request, id: str = "", goal: Goal = "season"):
+@app.post("/team/{entry_id}/models")
+async def ask_models(request: Request, entry_id: EntryId, goal: Goal = "season"):
     """Let the language models choose a plan. Only this address can start a model request."""
-    form = parse_qs((await read_body(request, MAX_FORM_BYTES)).decode(errors="replace"))
-    passcode = form.get("passcode", [request.cookies.get(PASSCODE_COOKIE, "")])[0].strip()
+    passcode = await read_passcode(request, PASSCODE_COOKIE)
     live = request.app.state.live
-    page = TeamPage(team_id=id, goal=goal)
+    page = TeamPage(team_id=str(entry_id), goal=goal)
+    await run_in_threadpool(fill_team_page, page, "ask", request.app.state, passcode)
 
-    def ask(entry_id: int) -> TeamView:
-        """A refused question must not hide the saved plans, so its reason goes into the page."""
-        try:
-            page.failed_models = live.ask_models(entry_id, passcode, goal)
-        except LiveError as error:
-            page.ask_error = str(error)
-        return live.view(entry_id)
-
-    await run_in_threadpool(fill_team_page, page, "ask", ask)
-    template = "team_view.html" if wants_fragment(request) else "team.html"
-    response = team_response(request, page, template)
+    response = team_response(request, page, "team_view.html" if wants_fragment(request) else "team.html")
     if live.may_ask(passcode):
-        response.set_cookie(PASSCODE_COOKIE, passcode, max_age=PASSCODE_COOKIE_S, path="/team",
-                            secure=True, httponly=True, samesite="strict")
+        keep_cookie(response, PASSCODE_COOKIE, passcode, "/team")
     return response
 
 
+@app.api_route("/teams", methods=READ_METHODS)
+def owner(request: Request):
+    return owner_response(request, request.cookies.get(OWNER_COOKIE, ""), OwnerPage())
+
+
+@app.post("/teams")
+async def owner_sign_in(request: Request):
+    return owner_response(request, await read_passcode(request, OWNER_COOKIE), OwnerPage(error="This passcode is not correct."))
+
+
+def owner_response(request: Request, passcode: str, page: OwnerPage) -> Response:
+    """Show the visitors to the owner only. Without OWNER_PASSCODE on the server, the page does not exist."""
+    state = request.app.state
+    if not state.owner_passcode:
+        raise HTTPException(status_code=404)
+    if hmac.compare_digest(passcode.encode(), state.owner_passcode.encode()):
+        page = OwnerPage(signed_in=True, teams=[
+            (team, [choice for choice in state.live.choices if choice.entry_id == team.entry_id])
+            for team in state.visits.teams()])
+    response = templates.TemplateResponse(request, "teams.html", {"page": page})
+    if page.signed_in:
+        keep_cookie(response, OWNER_COOKIE, passcode, "/teams")
+    return response
+
+
+async def read_passcode(request: Request, cookie: str) -> str:
+    form = parse_qs((await read_body(request, MAX_FORM_BYTES)).decode(errors="replace"))
+    return form.get("passcode", [request.cookies.get(cookie, "")])[0].strip()
+
+
+def keep_cookie(response: Response, name: str, value: str, path: str, samesite: str = "strict") -> None:
+    response.set_cookie(name, value, max_age=COOKIE_S, path=path, secure=True, httponly=True, samesite=samesite)
+
+
 def team_response(request: Request, page: TeamPage, template: str) -> Response:
-    page.knows_passcode = request.app.state.live.may_ask(request.cookies.get(PASSCODE_COOKIE, ""))
-    return templates.TemplateResponse(request, template, {"page": page})
+    live = request.app.state.live
+    page.knows_passcode = live.may_ask(request.cookies.get(PASSCODE_COOKIE, ""))
+    page.news = live.news
+    response = templates.TemplateResponse(request, template, {"page": page})
+    if page.view:
+        keep_cookie(response, TEAM_COOKIE, page.team_id, "/team", samesite="lax")
+    return response
 
 
-def read_team_id(page: TeamPage) -> int | None:
-    match = TEAM_ID.fullmatch(page.team_id)
-    if match is None:
-        page.error = "Enter the number of your team, or paste the link to your Points page."
-        return None
-    page.team_id = match[1]
-    return int(match[1])
-
-
-def fill_team_page(page: TeamPage, action: str, load: Callable[[int], TeamView]) -> None:
-    entry_id = read_team_id(page)
-    if entry_id is None:
-        return
+def fill_team_page(page: TeamPage, action: str, state: State, passcode: str = "") -> None:
     started_at = time.perf_counter()
     result = "failed"
     try:
-        page.view = load(entry_id)
+        if action == "ask":
+            ask_the_models(page, state.live, passcode)
+        page.view = state.live.view(int(page.team_id))
+        state.visits.add(page.view.entry_id, page.view.team_name, "open" if page.ask_error else action)
         result = "answered"
     except LiveError as error:
         page.error = str(error)
@@ -254,6 +299,14 @@ def fill_team_page(page: TeamPage, action: str, load: Callable[[int], TeamView])
         result = "fpl_down"
     finally:
         TEAM_ANSWER_SECONDS.labels(action, result).observe(time.perf_counter() - started_at)
+
+
+def ask_the_models(page: TeamPage, live: LiveTeams, passcode: str) -> None:
+    """A refused question must not hide the saved plans, so its reason goes into the page."""
+    try:
+        page.failed_models = live.ask_models(int(page.team_id), passcode, page.goal)
+    except LiveError as error:
+        page.ask_error = str(error)
 
 
 def ratio(results: list[bool]) -> Ratio | None:
