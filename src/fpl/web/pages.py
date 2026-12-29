@@ -2,7 +2,10 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Literal
 
+from fpl.agent.schemas import PlayerDetails
 from fpl.evals.export import Case, Run
+from fpl.live import Answer, Box
+from fpl.team_state import TeamState
 
 
 @dataclass
@@ -13,7 +16,7 @@ class Ratio:
 
 @dataclass
 class Shell:
-    active: Literal["evals", "history"]
+    active: Literal["evals", "history", "team"]
     snapshot_gw: int
     snapshot_created_at: datetime
     pilot_model: str
@@ -95,3 +98,16 @@ class AnswerPage:
     shell: Shell
     run: Run
     case: Case
+
+
+@dataclass
+class TeamPage:
+    shell: Shell
+    team_id: str = ""
+    box: Box = "squad"
+    team: TeamState | None = None
+    answer: Answer | None = None
+    error: str = ""
+
+    def player(self, element_id: int) -> PlayerDetails:
+        return next(player for player in self.answer.players if player.element_id == element_id)

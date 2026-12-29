@@ -1,7 +1,11 @@
 """Serve the pages from the committed exports."""
 
+import pytest
 from fastapi.testclient import TestClient
+from fixtures.web.pages import squad_answer, team_state
 
+from fpl.fplapi import FplUnavailable
+from fpl.live import LiveError
 from fpl.web.app import app
 
 client = TestClient(app)
@@ -51,3 +55,77 @@ def test_pages_answer_head_requests_with_the_security_headers():
 
 def test_health_check():
     assert client.get("/healthz").text == "ok"
+
+
+class FakeLive:
+    def __init__(self, error=None):
+        self.error = error
+        self.asked = []
+
+    def answer(self, entry_id, box):
+        self.asked.append((entry_id, box))
+        if self.error is not None:
+            raise self.error
+        return team_state(), squad_answer()
+
+
+def test_team_page_starts_empty():
+    app.state.live = FakeLive()
+
+    response = client.get("/team")
+
+    assert "Show my team" in response.text
+    assert app.state.live.asked == []
+
+
+@pytest.mark.parametrize("team_id", [
+    "1234567",
+    " 1234567 ",
+    "https://fantasy.premierleague.com/entry/1234567/event/17",
+    "fantasy.premierleague.com/en/entry/1234567/history",
+])
+def test_team_page_accepts_a_number_or_a_link(team_id):
+    app.state.live = FakeLive()
+
+    response = client.get("/team", params={"id": team_id})
+
+    assert "Example FC" in response.text
+    assert app.state.live.asked == [(1234567, "squad")]
+
+
+@pytest.mark.parametrize("team_id", ["abc", "12345678901", "-5", "1 or 2", "<script>alert(1)</script>"])
+def test_team_page_refuses_other_text(team_id):
+    app.state.live = FakeLive()
+
+    response = client.get("/team", params={"id": team_id})
+
+    assert "Enter the number of your team" in response.text
+    assert "<script>alert" not in response.text
+    assert app.state.live.asked == []
+
+
+@pytest.mark.parametrize("error, message", [
+    (LiveError("The GW18 deadline has passed."), "The GW18 deadline has passed."),
+    (FplUnavailable("secret path"), "FPL does not answer at the moment"),
+])
+def test_team_page_explains_a_failure(error, message):
+    app.state.live = FakeLive(error)
+
+    response = client.get("/team", params={"id": "1"})
+
+    assert response.status_code == 200
+    assert message in response.text
+    assert "secret path" not in response.text
+
+
+def test_team_page_returns_only_the_result_to_htmx():
+    app.state.live = FakeLive()
+
+    response = client.get("/team", params={"id": "1"}, headers={"HX-Request": "true"})
+
+    assert "Example FC" in response.text
+    assert "<html" not in response.text
+
+
+def test_team_page_refuses_an_unknown_box():
+    assert client.get("/team", params={"id": "1", "box": "wildcard"}).status_code == 422

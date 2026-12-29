@@ -17,6 +17,10 @@ from fpl.config import Settings
 log = logging.getLogger(__name__)
 
 
+class FplUnavailable(RuntimeError):
+    """FPL did not answer after every retry."""
+
+
 class FplClient:
     def __init__(self, settings: Settings, save_raw: bool = True) -> None:
         """FplClient is the only code to make HTTP requests to the FPL API"""
@@ -53,7 +57,7 @@ class FplClient:
                 log.warning("%s failed: %s (attempt %d)", path, exc, attempt)
             time.sleep(2 ** attempt)
 
-        raise RuntimeError(
+        raise FplUnavailable(
             f"FPL API request failed after {retries} attempts: {path}")
 
     def bootstrap(self) -> dict:

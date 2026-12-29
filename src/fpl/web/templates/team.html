@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+
+{% block title %}Your team{% endblock %}
+
+{% block main %}
+<div class="page-header">
+  <div>
+    <h1>Your team</h1>
+    <p class="lead">Enter your FPL team ID to see suggestions for the next gameweek. No login or password.</p>
+  </div>
+</div>
+
+<form class="team-form" action="/team" method="get"
+      hx-get="/team" hx-target="#team" hx-swap="outerHTML" hx-push-url="true"
+      hx-indicator="#busy" hx-disabled-elt="find button">
+  <label class="card-label" for="team-id">Team ID, or the link to your Points page</label>
+  <div class="team-entry">
+    <span class="search"><input id="team-id" type="text" name="id" value="{{ page.team_id }}" placeholder="1234567" autocomplete="off" required></span>
+    <button class="button button-primary" type="submit">Show my team</button>
+  </div>
+  <p class="meta">On the FPL website, open Points. Your ID is the number after /entry/ in the address.</p>
+</form>
+
+<p class="busy meta" id="busy" role="status">Working it out. This normally takes 5 to 20 seconds, or about a minute when the page was not used for a while.</p>
+
+{% include "team_result.html" %}
+{% endblock %}
