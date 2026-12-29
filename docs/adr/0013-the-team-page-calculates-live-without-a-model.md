@@ -69,7 +69,7 @@ The page shows the official FPL news for every player in the squad and in the pl
 
 ### How the page looks
 
-The team page is a pitch: the decision is on the grass next to the line-up, and the plans are tabs that connect to it. A yellow card marks a warning or a doubt, and a red card marks "out" or "failed". Sections have a line on top and no box around them.
+Text has one size for reading and one for headings, and only the line-up has grass. A yellow card marks a warning or a doubt, and a red card marks "out" or "failed". Sections have a line on top and no box around them. The browser shows each time in the time zone of the visitor, with its name.
 
 ### Who used the page
 

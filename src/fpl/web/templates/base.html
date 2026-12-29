@@ -11,7 +11,7 @@
 </head>
 <body hx-boost="true" hx-headers='{"X-Version": "{{ version }}"}' hx-indicator=".topbar">
 <header class="topbar wrap">
-  <a class="brand" href="/team">FPL agent</a>
+  <a class="brand" href="/">FPL agent</a>
   <nav class="tabs" aria-label="Pages">
     {% for tab in ["team", "evals", "history"] %}<a href="/{{ tab }}"{% if page.active == tab %} aria-current="page"{% endif %}>{{ tab|capitalize }}</a>{% endfor %}
   </nav>

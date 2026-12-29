@@ -124,6 +124,7 @@ class AnswerPage:
 @dataclass
 class TeamPage:
     team_id: str = ""
+    last_team: str = ""
     goal: Goal = "season"
     view: TeamView | None = None
     loading: bool = False

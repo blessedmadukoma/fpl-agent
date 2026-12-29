@@ -36,7 +36,7 @@ function showLineup(view) {
 }
 
 function useLocalTime(times) {
-  const format = { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" };
+  const format = { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZoneName: "short" };
   for (const time of times) time.textContent = new Date(time.dateTime).toLocaleString("en-GB", format);
 }
 

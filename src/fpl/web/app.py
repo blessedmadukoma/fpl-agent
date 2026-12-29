@@ -120,8 +120,9 @@ def wants_fragment(request: Request) -> bool:
 
 
 @app.api_route("/", methods=READ_METHODS)
-def home():
-    return RedirectResponse("/team", status_code=303)
+def home(request: Request):
+    """The start page, also for a visitor whose team is known."""
+    return team_response(request, TeamPage(last_team=request.cookies.get(TEAM_COOKIE, "")), "team.html")
 
 
 @app.api_route("/healthz", methods=READ_METHODS, response_class=PlainTextResponse)
@@ -286,7 +287,7 @@ def team_response(request: Request, page: TeamPage, template: str) -> Response:
     page.news, page.news_check = live.news, live.news_check
     response = templates.TemplateResponse(request, template, {"page": page})
     if page.view:
-        keep_cookie(response, TEAM_COOKIE, page.team_id, "/team", samesite="lax")
+        keep_cookie(response, TEAM_COOKIE, page.team_id, "/", samesite="lax")
     return response
 
 

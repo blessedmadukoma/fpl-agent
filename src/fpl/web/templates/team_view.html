@@ -139,7 +139,7 @@
     {% endfor %}
   </div>
   {% for group in groups %}
-  <section class="grass wrap" data-panel="{{ goal }}-{{ loop.index }}"{% if not loop.first %} hidden{% endif %}>
+  <section class="wrap plan" data-panel="{{ goal }}-{{ loop.index }}"{% if not loop.first %} hidden{% endif %}>
     {{ decision(group.plan, group.choices) }}{{ lineup(group.plan) }}
   </section>
   {% endfor %}
