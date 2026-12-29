@@ -2,9 +2,8 @@
 
 from __future__ import annotations
 
-import datetime as dt
 import json
-from datetime import datetime
+from datetime import UTC, datetime
 
 import pandas as pd
 
@@ -24,123 +23,67 @@ LIVE_STATS = [
 
 def update_current(client: FplClient, con) -> dict:
     """Fetch bootstrap, fixtures and every finished GW; write them for CURRENT_SEASON."""
-    boot = client.bootstrap()
-    season = Settings.current_season
+    boot, season = client.bootstrap(), Settings.current_season
+    events, players = events_frame(boot, season), players_frame(boot, season)
+    finished = events.gw[events.finished].tolist()
+    following = events[~events.finished].sort_values("gw").iloc[0]
+    next_gw = int(following.gw)
+    player_gw = pd.concat([player_gw_frame(client.live(gw), gw, players, season) for gw in finished])
 
-    events = events_frame(boot, season)
-    teams = teams_frame(boot, season)
-    fixtures = fixtures_frame(client.fixtures(), season)
-    players = players_frame(boot, season)
-    finished = events.loc[events.finished, "gw"].tolist()
-    player_gw = pd.concat(
-        [player_gw_frame(client.live(gw), gw, players, season) for gw in finished])
-    next_gw = int(events.loc[~events.finished, "gw"].min())
-    state = state_frame(boot, season, next_gw,
-                        snapshot_time=datetime.now(dt.UTC))
+    for table, frame in {"events": events, "teams": teams_frame(boot, season), "fixtures": fixtures_frame(client.fixtures(), season),
+                         "player_gw": player_gw, "rules": rules_frame(boot, season)}.items():
+        replace_rows(con, table, frame, season=season)
+    replace_rows(con, "state", state_frame(boot, season, next_gw, datetime.now(UTC)), season=season, gw=next_gw)
+    return {"season": season, "players": len(players), "finished_gws": finished, "player_gw_rows": len(player_gw),
+            "next_gw": next_gw, "next_deadline": following.deadline}
 
-    rules = pd.DataFrame(
-        [{"season": season, "game_config": json.dumps(boot["game_config"])}])
-    for table, df in [("events", events), ("teams", teams), ("fixtures", fixtures),
-                      ("player_gw", player_gw), ("rules", rules)]:
-        replace_rows(con, table, df, season=season)
-    replace_rows(con, "state", state, season=season, gw=next_gw)
 
-    return {
-        "season": season,
-        "players": len(players),
-        "finished_gws": finished,
-        "player_gw_rows": len(player_gw),
-        "next_gw": next_gw,
-        "next_deadline": events.loc[events.gw == next_gw, "deadline"].iloc[0],
-    }
+def rules_frame(boot: dict, season: str) -> pd.DataFrame:
+    return pd.DataFrame([{"season": season, "game_config": json.dumps(boot["game_config"])}])
 
 
 def events_frame(boot: dict, season: str) -> pd.DataFrame:
-    return pd.DataFrame(
-        {
-            "season": season,
-            "gw": e["id"],
-            "deadline": pd.Timestamp(e["deadline_time"]),
-            "finished": bool(e["finished"]),
-        }
-        for e in boot["events"]
-    )
+    return pd.DataFrame({"season": season, "gw": event["id"], "deadline": pd.Timestamp(event["deadline_time"]),
+                         "finished": bool(event["finished"])} for event in boot["events"])
 
 
 def teams_frame(boot: dict, season: str) -> pd.DataFrame:
-    return pd.DataFrame(
-        {"season": season,
-            "team_id": t["id"], "name": t["name"], "short_name": t["short_name"]}
-        for t in boot["teams"]
-    )
+    return pd.DataFrame({"season": season, "team_id": team["id"], "name": team["name"], "short_name": team["short_name"]}
+                        for team in boot["teams"])
 
 
 def fixtures_frame(fixtures: list[dict], season: str) -> pd.DataFrame:
-    return pd.DataFrame(
-        {
-            "season": season,
-            "fixture_id": f["id"],
-            "gw": f["event"],
-            "kickoff": pd.Timestamp(f["kickoff_time"]) if f["kickoff_time"] else pd.NaT,
-            "team_h": f["team_h"],
-            "team_a": f["team_a"],
-            "goals_h": f["team_h_score"],
-            "goals_a": f["team_a_score"],
-            "finished": bool(f["finished"]),
-        }
-        for f in fixtures
-    )
+    return pd.DataFrame({
+        "season": season, "fixture_id": match["id"], "gw": match["event"],
+        "kickoff": pd.Timestamp(match["kickoff_time"]) if match["kickoff_time"] else pd.NaT,
+        "team_h": match["team_h"], "team_a": match["team_a"], "goals_h": match["team_h_score"], "goals_a": match["team_a_score"],
+        "finished": bool(match["finished"])} for match in fixtures)
 
 
 def players_frame(boot: dict, season: str) -> pd.DataFrame:
     """Current snapshot of every player (prices, status, flags)."""
-    return pd.DataFrame(_player_row(p, season) for p in boot["elements"])
+    return pd.DataFrame({
+        "season": season, "element": p["id"], "code": p["code"], "web_name": p["web_name"], "team": p["team"],
+        "position": POSITIONS[p["element_type"]], "now_cost": p["now_cost"], "cost_change_start": p["cost_change_start"],
+        "status": p["status"], "chance": p["chance_of_playing_next_round"], "news": p["news"],
+        "news_added": pd.Timestamp(p["news_added"]) if p.get("news_added") else pd.NaT,
+        "ep_next": float(p["ep_next"] or 0), "form": float(p["form"] or 0), "ppg": float(p["points_per_game"] or 0),
+        "selected": float(p["selected_by_percent"] or 0), "penalties_order": p.get("penalties_order"),
+        "loan_ineligible_gws": ",".join(str(risk["gameweek"]) for risk in p.get("scout_risks") or []
+                                        if risk.get("property") == "loan_ineligible"),
+    } for p in boot["elements"])
 
 
 def state_frame(boot: dict, season: str, gw: int, snapshot_time) -> pd.DataFrame:
     """Pre-deadline state for one GW: the inputs a projection may use for that GW. Crucial as this is what a model may use for a GW"""
-    df = players_frame(boot, season)
-    df.insert(1, "gw", gw)
-    df["snapshot_time"] = pd.Timestamp(snapshot_time)
-    return df
-
-
-def _player_row(p: dict, season: str) -> dict:
-    return {
-        "season": season,
-        "element": p["id"],
-        "code": p["code"],
-        "web_name": p["web_name"],
-        "team": p["team"],
-        "position": POSITIONS[p["element_type"]],
-        "now_cost": p["now_cost"],
-        "cost_change_start": p["cost_change_start"],
-        "status": p["status"],
-        "chance": p["chance_of_playing_next_round"],
-        "news": p["news"],
-        "news_added": pd.Timestamp(p["news_added"]) if p.get("news_added") else pd.NaT,
-        "ep_next": float(p["ep_next"] or 0),
-        "form": float(p["form"] or 0),
-        "ppg": float(p["points_per_game"] or 0),
-        "selected": float(p["selected_by_percent"] or 0),
-        "penalties_order": p.get("penalties_order"),
-        "loan_ineligible_gws": ",".join(
-            str(r["gameweek"]) for r in p.get("scout_risks") or [] if r.get("property") == "loan_ineligible"
-        ),
-    }
+    state = players_frame(boot, season)
+    state.insert(1, "gw", gw)
+    return state.assign(snapshot_time=pd.Timestamp(snapshot_time))
 
 
 def player_gw_frame(live: dict, gw: int, players: pd.DataFrame, season: str) -> pd.DataFrame:
     """One row per player per finished GW, with GW-total stats."""
-    rows = []
-    for element in live["elements"]:
-        if not element["explain"]:
-            continue
-        stats = element["stats"]
-        row = {"season": season, "gw": gw,
-               "element": element["id"], "n_fixtures": len(element["explain"])}
-        row.update({key: float(stats[key]) for key in LIVE_STATS})
-        rows.append(row)
-    df = pd.DataFrame(rows)
-    meta = players[["element", "position", "team"]]
-    return df.merge(meta, on="element", how="left")
+    rows = pd.DataFrame({
+        "season": season, "gw": gw, "element": element["id"], "n_fixtures": len(element["explain"]),
+        **{key: float(element["stats"][key]) for key in LIVE_STATS}} for element in live["elements"] if element["explain"])
+    return rows.merge(players[["element", "position", "team"]], on="element", how="left")
