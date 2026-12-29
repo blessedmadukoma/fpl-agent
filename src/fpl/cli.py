@@ -21,7 +21,7 @@ from fpl.config import Settings, load_settings
 from fpl.evals.records import load_cases
 from fpl.evals.runner import run_cases, save_results, score_results
 from fpl.evals.snapshot import validate_snapshot
-from fpl.evals.snapshot_files import calculate_file_sha256, read_manifest
+from fpl.evals.snapshot import calculate_file_sha256, read_manifest
 from fpl.fplapi import FplClient
 
 COMMANDS: dict[str, tuple] = {}

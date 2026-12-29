@@ -10,7 +10,7 @@ from pathlib import Path
 from langfuse import get_client, propagate_attributes
 
 from fpl.config import PROJECT_ROOT, Settings, load_settings
-from fpl.evals.snapshot_files import git_metadata, read_manifest
+from fpl.evals.snapshot import git_metadata, read_manifest
 
 logger = logging.getLogger(__name__)
 PROMPT_NAME = "fpl-system"

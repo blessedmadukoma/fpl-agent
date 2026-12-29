@@ -18,8 +18,6 @@ Each entry gives the file, the symbol and the line of code that the reason was a
 
 - `src/fpl/evals/runner.py` › `run_cases` › `records = (`
   - The generator starts only after save_results opens the new file.
-- `src/fpl/evals/runner.py` › `summarise_results` › `if score is None:`
-  - An answer check scores None when it does not apply to the case.
 - `src/fpl/evals/scorers.py` › `is_supported` › `if decimals == 0 and source == target:`
   - A whole number as is cannot explain "10.0" (GW10).
 - `src/fpl/evals/scorers.py` › `is_supported` › `if round(source / 10, decimals) == target:`

@@ -10,7 +10,6 @@ import pytest
 from fpl import report
 from fpl.config import Settings
 from fpl.evals import snapshot
-from fpl.evals import snapshot_files
 from fpl.evals.snapshot import (
     calculate_file_sha256,
     create_snapshot,
@@ -147,7 +146,7 @@ def test_git_metadata_reports_commit_and_dirty_state(monkeypatch):
     def fake_run(*args, **kwargs):
         return SimpleNamespace(stdout=next(outputs))
 
-    monkeypatch.setattr(snapshot_files.subprocess, "run", fake_run)
+    monkeypatch.setattr(snapshot.subprocess, "run", fake_run)
 
     assert git_metadata() == {"commit": "abc123def456", "dirty": True}
 

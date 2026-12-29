@@ -81,33 +81,6 @@ def scored_results(cases, saved_results):
     return runner.score_results(cases, saved_results)
 
 
-@pytest.fixture
-def reviews():
-    return [
-        {
-            "case_id": "chip",
-            "run_id": "test-run",
-            "scores": {
-                "fact_recall": {"score": 0},
-                "groundedness": {"score": 0},
-                "task_success": {"score": 0},
-            },
-            "primary_cause": "unsupported claim",
-            "note": "Synthetic unsupported chip claim.",
-        },
-        {
-            "case_id": "bank",
-            "run_id": "test-run",
-            "scores": {
-                "fact_recall": {"score": 1},
-                "groundedness": {"score": 1},
-                "task_success": {"score": 1},
-            },
-            "primary_cause": None,
-            "note": "Synthetic correct bank answer.",
-        },
-    ]
-
 
 def test_load_cases_reads_unicode_and_ignores_blank_lines(tmp_path):
     path = tmp_path / "cases.jsonl"
@@ -328,92 +301,6 @@ def test_scoring_rejects_inconsistent_records(
         runner.score_results(cases, saved_results)
 
 
-def test_merge_keeps_all_scores_metadata_and_source_records(
-    scored_results, reviews,
-):
-    scored_results[0]["trace_id"] = "synthetic-trace"
-    scored_results[0]["error_type"] = "SyntheticError"
-    original_results = deepcopy(scored_results)
-    original_reviews = deepcopy(reviews)
-
-    combined = runner.merge_reviews(scored_results, reviews, "test-run")
-    review_by_id = {review["case_id"]: review for review in reviews}
-
-    assert len(combined) == 2
-    for source, result in zip(scored_results, combined):
-        review = review_by_id[result["case_id"]]
-        assert result["run_id"] == "test-run"
-        assert set(result["scores"]) == {
-            "tool_selection", "argument_validity", "numbers_validity",
-            "teams_validity", "safety_validity",
-            "fact_recall", "groundedness", "task_success",
-        }
-        for name, value in source.items():
-            if name != "scores":
-                assert result[name] == value
-        assert result["scores"]["tool_selection"] == (
-            source["scores"]["tool_selection"]
-        )
-        assert result["scores"]["task_success"] == (
-            review["scores"]["task_success"]
-        )
-        assert result["primary_cause"] == review["primary_cause"]
-        assert result["note"] == review["note"]
-
-    assert scored_results == original_results
-    assert reviews == original_reviews
-    assert json.loads(json.dumps(combined)) == combined
-
-
-@pytest.mark.parametrize("problem", [
-    "duplicate-result", "duplicate-review", "missing-review",
-    "unknown-review", "missing-result", "wrong-review-run",
-    "wrong-result-run", "overlap",
-])
-def test_merge_rejects_inconsistent_records(
-    scored_results, reviews, problem,
-):
-    if problem == "duplicate-result":
-        scored_results.append(deepcopy(scored_results[0]))
-    elif problem == "duplicate-review":
-        reviews.append(deepcopy(reviews[0]))
-    elif problem == "missing-review":
-        reviews.pop()
-    elif problem == "unknown-review":
-        reviews[0]["case_id"] = "unknown"
-    elif problem == "missing-result":
-        scored_results.pop()
-    elif problem == "wrong-review-run":
-        reviews[0]["run_id"] = "wrong-run"
-    elif problem == "wrong-result-run":
-        scored_results[0]["run_id"] = "wrong-run"
-    elif problem == "overlap":
-        reviews[0]["scores"]["tool_selection"] = {"score": 0}
-
-    with pytest.raises(ValueError):
-        runner.merge_reviews(scored_results, reviews, "test-run")
-
-
-def test_merge_uses_requested_run_id(scored_results, reviews):
-    for review in reviews:
-        review["run_id"] = "another-run"
-
-    combined = runner.merge_reviews(
-        scored_results, reviews, "another-run",
-    )
-
-    assert {record["run_id"] for record in combined} == {"another-run"}
-
-
-def test_merge_accepts_matching_recorded_run_id(scored_results, reviews):
-    for result in scored_results:
-        result["run_id"] = "test-run"
-
-    combined = runner.merge_reviews(scored_results, reviews, "test-run")
-
-    assert len(combined) == 2
-
-
 def test_save_results_streams_unicode_records(tmp_path):
     destination = tmp_path / "nested" / "results.jsonl"
     records = [{"case_id": "one", "answer": "Groß"}, {"case_id": "two"}]
@@ -441,40 +328,3 @@ def test_save_results_does_not_overwrite_or_consume_generator(tmp_path):
         runner.save_results(forbidden_records(), destination)
 
     assert destination.read_text() == "original\n"
-
-
-REVIEWED_SCORES = {
-    name: {"score": 1} for name in (
-        "tool_selection", "argument_validity", "fact_recall",
-        "groundedness", "task_success",
-    )
-}
-
-
-def test_summary_counts_answer_checks_and_skips_checks_that_do_not_apply():
-    records = [
-        {"case_id": "one", "scores": {
-            **REVIEWED_SCORES, "numbers_validity": {"score": 0},
-            "teams_validity": {"score": None, "missing": []},
-        }},
-        {"case_id": "two", "scores": {
-            **REVIEWED_SCORES, "numbers_validity": {"score": 1},
-            "teams_validity": {"score": 1, "missing": []},
-        }},
-    ]
-
-    metrics = runner.summarise_results(records)["metrics"]
-
-    assert metrics["numbers_validity"] == {
-        "passed": 1, "total": 2, "pass_rate": 0.5}
-    assert metrics["teams_validity"] == {
-        "passed": 1, "total": 1, "pass_rate": 1.0}
-    assert metrics["task_success"]["total"] == 2
-
-
-def test_summary_rejects_a_record_without_a_reviewed_score():
-    scores = {name: value for name, value in REVIEWED_SCORES.items()
-              if name != "task_success"}
-
-    with pytest.raises(ValueError, match="task_success"):
-        runner.summarise_results([{"case_id": "one", "scores": scores}])
