@@ -28,3 +28,4 @@ reason here, so a reader finds it in one place and reviews it like any other cha
 - [ADR-0010: Web pages under a strict Content Security Policy](0010-web-pages-under-a-strict-csp.md)
 - [ADR-0011: Test design choices](0011-test-design-choices.md)
 - [ADR-0012: The openai provider uses the Responses API](0012-openai-provider-uses-the-responses-api.md)
+- [ADR-0013: The team page calculates live, without a language model](0013-the-team-page-calculates-live-without-a-model.md)

@@ -114,6 +114,18 @@ Other commands:
 
 `make help` lists every target with its defaults.
 
+## Web pages
+
+```sh
+uv run --group web uvicorn fpl.web.app:app
+```
+
+| Page | Shows |
+| --- | --- |
+| `/team` | The squad, transfers and captain, or chips for any public team ID, from live FPL data and without a model. The first load takes about a minute. |
+| `/evals` | The evaluation runs. |
+| `/history` | Each recorded answer and its checks. |
+
 ## Evaluation
 
 The agent is evaluated on 20 fixed cases (`evals/fpl-agent-v2.jsonl`) against an immutable snapshot. Each run writes three files to `data/evals/runs/`: the raw results, automatic scores and a manifest that records the commit, model, prompt hash, dataset hash and temperature. The automatic scores cover tool selection, argument validity and three answer checks: every number traces to a tool result or the question, a recommended team lists all 11 starters and 4 bench players, and risky cases are refused or clarified safely. A check that does not apply to a case scores `None`.

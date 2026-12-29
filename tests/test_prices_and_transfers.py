@@ -1,7 +1,8 @@
 import pandas as pd
+import pytest
 
 from fpl.optimise.prices import selling_price
-from fpl.team_state import free_transfers, reconstruct
+from fpl.team_state import NoSquadYet, free_transfers, reconstruct
 
 
 def test_selling_price_keeps_half_the_rise_rounded_down():
@@ -72,3 +73,11 @@ def test_transfers_made_before_the_deadline_use_free_transfers():
 
 def test_an_active_wildcard_keeps_the_saved_free_transfers():
     assert _rebuild(chips=[{"event": 3, "name": "wildcard"}]).free_transfers == 2
+
+
+def test_a_team_without_a_played_gameweek_has_no_squad():
+    client = _Client(chips=[])
+    client.entry_history = lambda entry_id: {"current": [], "chips": []}
+
+    with pytest.raises(NoSquadYet):
+        reconstruct(client, 1, pd.DataFrame(), next_gw=3, boot={})

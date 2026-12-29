@@ -22,10 +22,12 @@
       <button class="icon-button sidebar-toggle" type="button" data-toggle="sidebar" aria-expanded="true" aria-label="Collapse sidebar" title="Collapse sidebar">{% include "icons/sidebar.svg" %}</button>
     </div>
     <nav class="nav" aria-label="Pages">
+      <a href="/team"{% if shell.active == "team" %} aria-current="page"{% endif %} title="Your team">{% include "icons/team.svg" %}<span class="label">Team</span></a>
       <a href="/evals"{% if shell.active == "evals" %} aria-current="page"{% endif %} title="Evals">{% include "icons/evals.svg" %}<span class="label">Evals</span></a>
       <a href="/history"{% if shell.active == "history" %} aria-current="page"{% endif %} title="History">{% include "icons/history.svg" %}<span class="label">History</span></a>
     </nav>
     <button class="theme-toggle" type="button" data-toggle="theme" title="Switch between light and dark">{% include "icons/theme.svg" %}<span class="label">Switch theme</span></button>
+    {% if shell.active != "team" %}
     <dl class="data-status">
       <div class="status-model">
         <dt>Pilot model</dt>
@@ -36,6 +38,7 @@
         <dd>GW{{ shell.snapshot_gw }} · {{ shell.snapshot_created_at.strftime("%-d %b, %H:%M") }}</dd>
       </div>
     </dl>
+    {% endif %}
   </header>
   <main class="main">
     {% block main %}{% endblock %}

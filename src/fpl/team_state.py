@@ -17,6 +17,10 @@ from fpl.optimise.prices import selling_price
 TRANSFER_CHIPS = {"wildcard", "freehit"}
 
 
+class NoSquadYet(LookupError):
+    """The team has not played a gameweek, so its squad is not public."""
+
+
 @dataclass(frozen=True)
 class SquadPlayer:
     element: int
@@ -56,6 +60,8 @@ def reconstruct(client: FplClient, entry_id: int, players: pd.DataFrame, next_gw
     """
     entry = client.entry(entry_id)
     history = client.entry_history(entry_id)
+    if not history["current"]:
+        raise NoSquadYet(entry_id)
     transfers = client.entry_transfers(entry_id)
     chips_by_gw = {c["event"]: c["name"] for c in history["chips"]}
     last_gw = max(row["event"] for row in history["current"])

@@ -1,6 +1,6 @@
 # ADR-0001: The Release 1 image holds only the web pages
 
-- Status: Accepted
+- Status: Accepted. ADR-0013 adds the FPL calculations to the image.
 - Date: 2026-11-21
 - Source: code comments, moved here by the comment clean-up
 
@@ -27,6 +27,6 @@ Each entry gives the file, the symbol and the line of code that the reason was a
 
 ## Consequences
 
-- The deployed service has no agent features.
+- The deployed service has no language model and no keys.
 - A new runtime dependency of the web pages must go into the `web` group, or the image fails when it starts.
 - A new file that the image needs must be added to .dockerignore as an exception.

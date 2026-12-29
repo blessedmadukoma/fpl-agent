@@ -1,0 +1,45 @@
+# ADR-0013: The team page calculates live, without a language model
+
+- Status: Accepted
+- Date: 2026-12-29
+- Source: the change that added the team page
+- Changes: ADR-0001. The image now also holds the FPL calculations.
+
+## Context
+
+Friends need a way to use the FPL agent before GW20. They know their team ID, but they have no terminal and no model key. Three fixed questions cover the first version: the squad, the transfers with the captain, and the chips.
+
+## Decision
+
+`/team` takes a public team ID or a Points link and answers one of three fixed questions. It calls the same tools as the agent, directly. No language model reads or writes the answer, so the page has no model cost, no key and no invented numbers.
+
+`LiveTeams` keeps the data in the memory of one process. One lock guards the refresh and every calculation.
+
+### Where this applies
+
+- `src/fpl/live.py` › `LiveTeams` › `self._lock`
+  - DuckDB allows one writer. One calculation at a time also keeps a small server responsive.
+- `src/fpl/live.py` › `REFRESH_AFTER`
+  - Prices and injury news change during the day. A refresh of the FPL data takes about 12 seconds of CPU time, so it must not run for each visitor.
+- `src/fpl/live.py` › `MAX_TEAMS_PER_REFRESH`
+  - Each new team costs several requests to FPL. The limit stops one visitor from sending thousands of requests through this server.
+- `src/fpl/live.py` › `_fresh_data` › `if data.deadline <= now`
+  - After the deadline, suggestions for that GW are too late, and FPL data for the next GW is not complete until the last match is finished.
+- `src/fpl/live.py` › `CHIP_HORIZON`
+  - Six gameweeks matches the longest horizon of the transfer tool.
+- `src/fpl/web/app.py` › `lifespan`
+  - The first load takes about 50 seconds. A thread does it, so the health check answers at once.
+- `src/fpl/web/app.py` › `TEAM_ID`
+  - The team ID is the only text that a visitor sends to FPL. It must be a number.
+- `Dockerfile` › `apt-get install -y --no-install-recommends git`
+  - The history loader clones fplcache with git.
+- `Dockerfile` › `ENV OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1`
+  - On half a CPU, several threads wait for each other. One thread cut a transfer answer from 39 to 17 seconds and the chips from 35 to 12 seconds.
+
+## Consequences
+
+- The service must run as one process. A second process needs its own data folder.
+- A restart deletes the saved answers. The next visitor waits for the first load.
+- On 29 December 2026 the image ran with 0.5 CPU and 512 MB of memory. It used 267 MB. The first visitor waited 43 seconds. A saved answer came back in less than 0.1 seconds.
+- A free typed question still needs the agent, a model key and the limits in Step 21.4.
+- The team ID is in the address of the page, so the server log holds it. The ID is public.
