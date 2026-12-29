@@ -33,6 +33,7 @@ services:
   newt:
     <<: *hardening
     image: fosrl/newt:1.22.2
+    tmpfs: [/root/.config]
     env_file: newt.env
     networks: [tunnel]
     sysctls:
