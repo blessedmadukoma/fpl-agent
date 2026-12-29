@@ -103,6 +103,13 @@ def test_a_manager_quote_shows_its_source():
     assert 'href="https://example.com/team-news"' in html and ">example.com</a>" in html
 
 
+def test_the_page_tells_a_search_without_a_result_from_no_search():
+    searched = render("team_view.html", team_page(news_check=(14, datetime.now(UTC))))
+
+    assert "14 of 20 clubs" in searched and "No usable quote about these players yet." in searched
+    assert "of 20 clubs" not in render("team_view.html", team_page())
+
+
 def test_team_page_shows_the_squad_and_the_injury_news():
     html = render("team_view.html", team_page())
 

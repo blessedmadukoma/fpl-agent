@@ -95,6 +95,7 @@ class FakeLive:
         self.calls = []
         self.choices = live_choices()
         self.news = {}
+        self.news_check = None
 
     def ready_view(self, entry_id):
         self.calls.append(("ready", entry_id))
