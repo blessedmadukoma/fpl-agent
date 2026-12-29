@@ -6,48 +6,14 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from fpl.optimise.chip_decision import ChipDecision
 
 
-class SquadPlayerSchema(BaseModel):
-    element_id: int
-    player_name: str
-    position: str
-    club: str
-    purchase_price: int
-    current_price: int
-    selling_price: int
-    price_change_since_purchase: int
-    selling_price_below_current: int
-    status: str
-    news: str | None = None
-
-
-class MyTeamSchema(BaseModel):
-    snapshot_id: str
-    snapshot_created_at: datetime
-    season: str
-    target_gw: int
-    deadline: datetime
-    team_name: str
-    based_on_gw: int
-    bank_in_tenths: int
-    free_transfers: int
-    available_chips: list[str]
-    used_chips: list[str]
-    squad_players: list[SquadPlayerSchema]
-
-
 Position = Literal["GKP", "DEF", "MID", "FWD"]
-ProjectionModel = Literal["full", "shrunk_blend",
-                          "blend", "ep_next", "ppg", "form", "zero"]
+ProjectionModel = Literal["full", "shrunk_blend", "blend", "ep_next", "ppg", "form", "zero"]
 ElementId = Annotated[int, Field(strict=True, gt=0)]
 Gameweek = Annotated[int, Field(strict=True, ge=1, le=38)]
 HORIZON_DESCRIPTION = (
-    "Number of consecutive gameweeks to evaluate, starting with and "
-    "including the snapshot’s target gameweek. This is a count, not a "
-    "gameweek number. Use 1 for the target gameweek only."
-)
-Horizon = Annotated[
-    int, Field(strict=True, ge=1, le=6, description=HORIZON_DESCRIPTION)
-]
+    "Number of consecutive gameweeks to evaluate, starting with and including the snapshot’s target gameweek. "
+    "This is a count, not a gameweek number. Use 1 for the target gameweek only.")
+Horizon = Annotated[int, Field(strict=True, ge=1, le=6, description=HORIZON_DESCRIPTION)]
 
 
 class ToolInput(BaseModel):
@@ -83,24 +49,19 @@ class FixtureOutlookInput(ToolInput):
 
 
 class ChipValuesInput(ToolInput):
-    horizon: Annotated[
-        int, Field(strict=True, ge=1, le=14, description=HORIZON_DESCRIPTION)
-    ] = 4
+    horizon: Annotated[int, Field(strict=True, ge=1, le=14, description=HORIZON_DESCRIPTION)] = 4
     model: ProjectionModel = "full"
 
 
 class HistoricalLeadersInput(ToolInput):
     gw: Gameweek
-    statistic: Literal["total_points", "minutes",
-                       "goals_scored", "assists", "clean_sheets"] = "total_points"
+    statistic: Literal["total_points", "minutes", "goals_scored", "assists", "clean_sheets"] = "total_points"
     position: Position | None = None
     limit: Annotated[int, Field(strict=True, ge=1, le=20)] = 5
 
 
 class RecommendationInput(ToolInput):
-    horizon: Annotated[
-        int, Field(strict=True, ge=1, le=6, description=HORIZON_DESCRIPTION)
-    ] = 4
+    horizon: Horizon = 4
     model: ProjectionModel = "full"
     threshold: Annotated[float, Field(ge=0, allow_inf_nan=False)] = 2.0
     max_hits: Annotated[int, Field(strict=True, ge=0)] = 0
@@ -122,6 +83,28 @@ class PlayerDetails(BaseModel):
     current_price: int
     status: str
     news: str | None = None
+
+
+class SquadPlayerSchema(PlayerDetails):
+    purchase_price: int
+    selling_price: int
+    price_change_since_purchase: int
+    selling_price_below_current: int
+
+
+class MyTeamSchema(BaseModel):
+    snapshot_id: str
+    snapshot_created_at: datetime
+    season: str
+    target_gw: int
+    deadline: datetime
+    team_name: str
+    based_on_gw: int
+    bank_in_tenths: int
+    free_transfers: int
+    available_chips: list[str]
+    used_chips: list[str]
+    squad_players: list[SquadPlayerSchema]
 
 
 class PlayerGwResult(BaseModel):

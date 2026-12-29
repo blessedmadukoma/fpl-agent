@@ -5,7 +5,7 @@ import duckdb
 from fpl.agent.schemas import (
     ChipGwValues, ChipValuesInput, ChipValuesResult, ComparedPlayer, ComparePlayersInput, ComparePlayersResult,
     FixtureOutlookInput, FixtureOutlookResult, FixtureProjection, HistoricalLeader, HistoricalLeadersInput,
-    HistoricalLeadersResult, MyTeamSchema, PlayerDetails, PlayerGwResult, PlayerProjection, PlayerSummaryInput,
+    HistoricalLeadersResult, MyTeamInput, MyTeamSchema, PlayerDetails, PlayerGwResult, PlayerProjection, PlayerSummaryInput,
     PlayerSummaryResult, RecommendationInput, RecommendationResult, SelectedGwPlan, SquadPlayerSchema,
 )
 from fpl.context import load_context
@@ -20,7 +20,7 @@ from fpl.recommend import recommend_from_projections
 Connection = duckdb.DuckDBPyConnection
 
 
-def get_my_team(snapshot_context, con: Connection) -> MyTeamSchema:
+def get_my_team(snapshot_context, con: Connection, request: MyTeamInput | None = None) -> MyTeamSchema:
     """Return the frozen Fantasy Premier League squad, remaining transfer budget (“bank”), free transfers and chips. Bank and player prices are stored in tenths of a million pounds."""
     manifest, team = snapshot_context["manifest"], snapshot_context["team"]
     squad = []

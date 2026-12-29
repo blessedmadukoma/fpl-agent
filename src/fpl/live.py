@@ -374,4 +374,4 @@ class LiveTeams:
             "snapshot_id": f"live_{data.created_at:%Y%m%d_%H%M%S}", "created_at": data.created_at,
             "season": self._settings.current_season, "gw": data.gw, "deadline": data.deadline,
         }
-        return {"snapshot": manifest, "manifest": manifest, "payload": {"bank": team.bank}, "team": team}
+        return {"manifest": manifest, "team": team}

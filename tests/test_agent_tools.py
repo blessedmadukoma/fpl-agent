@@ -13,8 +13,8 @@ import pytest
 from pydantic import ValidationError
 
 from fpl.agent import service
-from fpl.agent.schemas import ChipValuesInput, RecommendationInput
-from fpl.agent.service import load_file, run_tool, tool_definitions
+from fpl.agent.schemas import MyTeamInput, ChipValuesInput, RecommendationInput
+from fpl.agent.service import run_tool, tool_definitions
 from fpl.agent.tools import get_chip_values, get_my_team, get_recommendation
 from fpl.config import Settings
 from fpl.evals import snapshot
@@ -173,13 +173,8 @@ def frozen_team(tmp_path, monkeypatch):
     )
     directory = Path(result["final_path"])
     manifest = read_manifest(directory)
-    payload, loaded_team = read_team_json(directory / "team.json")
-    context = {
-        "snapshot": result["validation_result"],
-        "manifest": manifest,
-        "payload": payload,
-        "team": loaded_team,
-    }
+    _, loaded_team = read_team_json(directory / "team.json")
+    context = {"manifest": manifest, "team": loaded_team}
 
     def reject_network(*args, **kwargs):
         raise AssertionError("The team tool attempted network access")
@@ -195,7 +190,7 @@ def frozen_team(tmp_path, monkeypatch):
 
 
 def test_expected_team(frozen_team):
-    result = load_file(frozen_team.directory)
+    result = run_tool(frozen_team.directory, "get_my_team")
     manifest = frozen_team.context["manifest"]
 
     assert result.snapshot_id == manifest["snapshot_id"]
@@ -240,8 +235,8 @@ def test_missing_club(frozen_team):
 
 
 def test_identical_json_response(frozen_team):
-    first = load_file(frozen_team.directory).model_dump_json()
-    second = load_file(frozen_team.directory).model_dump_json()
+    first = run_tool(frozen_team.directory, "get_my_team").model_dump_json()
+    second = run_tool(frozen_team.directory, "get_my_team").model_dump_json()
 
     assert first == second
 
@@ -259,7 +254,7 @@ def test_service_uses_read_only_database_and_closes_connection(frozen_team, monk
         return con
 
     monkeypatch.setattr(service, "connect_path", tracked_connect)
-    load_file(frozen_team.directory)
+    run_tool(frozen_team.directory, "get_my_team")
 
     assert len(opened_connections) == 1
     with pytest.raises(duckdb.ConnectionException, match="closed"):
@@ -273,10 +268,10 @@ def test_invalid_snapshot_fails_before_tool_execution(frozen_team, monkeypatch):
     def unexpected_tool_call(*args, **kwargs):
         raise AssertionError("Tool ran before snapshot validation succeeded")
 
-    monkeypatch.setattr(service, "get_my_team", unexpected_tool_call)
+    monkeypatch.setitem(service.TOOL_REGISTRY, "get_my_team", (MyTeamInput, unexpected_tool_call))
 
     with pytest.raises(ValueError, match="file size"):
-        load_file(frozen_team.directory)
+        run_tool(frozen_team.directory, "get_my_team")
 
 
 def test_player_summary_uses_frozen_identity_and_excludes_future_results(frozen_team):
