@@ -98,6 +98,14 @@ def test_live_choices_compare_each_model_with_the_projection_model(con):
     assert (glm.goal, glm.finished, glm.saved.actual_points, glm.projection_points) == ("season", True, 50, 40)
 
 
+def test_plans_from_the_first_version_do_not_stop_the_live_choices(con):
+    save_options(con, 1, gameweek_options(gw=17))
+    con.execute("delete from saved_plans where chosen_by like '%only'")
+
+    assert [(choice.goal, choice.saved.chosen_by) for choice in live_choices(con, "2026-27")] == [
+        ("season", "Projection model")]
+
+
 def stats(**minutes):
     frame = pd.DataFrame({"total_points": 2.0, "minutes": 90.0}, index=range(1, 16))
     frame.loc[13] = [10.0, minutes.get("captain", 90.0)]

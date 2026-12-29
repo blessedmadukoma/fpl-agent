@@ -143,10 +143,11 @@ def live_choices(con: duckdb.DuckDBPyConnection, season: str) -> list[LiveChoice
     for entry_id in teams.entry_id:
         for goal in get_args(Goal):
             for week in saved_gameweeks(con, int(entry_id), season, goal):
-                chosen = [saved for saved in week.plans if saved.chosen_by]
-                projection = next(saved for saved in chosen if saved.chosen_by == PROJECTION_MODEL)
-                choices += [LiveChoice(week.gw, week.finished, goal, saved, projection.actual_points)
-                            for saved in chosen]
+                chosen = {saved.chosen_by: saved for saved in week.plans if saved.chosen_by}
+                if PROJECTION_MODEL not in chosen:
+                    continue
+                choices += [LiveChoice(week.gw, week.finished, goal, saved, chosen[PROJECTION_MODEL].actual_points)
+                            for saved in chosen.values()]
     return sorted(choices, key=lambda choice: -choice.gw)
 
 
