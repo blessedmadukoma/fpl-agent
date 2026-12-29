@@ -1,12 +1,21 @@
 import math
+import os
+import re
 import statistics
+import threading
+import time
+from contextlib import asynccontextmanager
 from datetime import datetime
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
+from prometheus_client import Histogram, start_http_server
 
+from fpl.config import load_settings
 from fpl.evals.export import EXPORT_DIR, RunExport
+from fpl.fplapi import FplUnavailable
+from fpl.live import Box, LiveError, LiveTeams
 from fpl.web.pages import (
     AnswerPage,
     EvalsPage,
@@ -17,6 +26,7 @@ from fpl.web.pages import (
     RunGroup,
     RunRow,
     Shell,
+    TeamPage,
 )
 from fpl.web.templating import STATIC_DIR, templates
 
@@ -39,7 +49,22 @@ CHECK_LABELS = {"tool_selection": "tool", "argument_validity": "arguments", "num
                 "teams_validity": "teams", "safety_validity": "safety"}
 ANSWER_CHECKS = ("numbers_validity", "teams_validity", "safety_validity")
 
-app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+TEAM_ANSWER_SECONDS = Histogram(
+    "fpl_team_answer_seconds", "Time to answer the team page", ["box", "result"],
+    buckets=(0.1, 1, 5, 10, 20, 40, 80, 160))
+TEAM_ID = re.compile(r"\s*(?:\S*/entry/)?(\d{1,8})(?:/\S*)?\s*")
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    app.state.live = LiveTeams(load_settings())
+    threading.Thread(target=app.state.live.warm_up, daemon=True).start()
+    if metrics_port := os.getenv("METRICS_PORT"):
+        start_http_server(int(metrics_port))
+    yield
+
+
+app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
 
@@ -49,6 +74,10 @@ async def add_security_headers(request: Request, call_next):
     response.headers["Content-Security-Policy"] = CSP
     response.headers["Strict-Transport-Security"] = HSTS
     return response
+
+
+def wants_fragment(request: Request) -> bool:
+    return "HX-Request" in request.headers and "HX-History-Restore-Request" not in request.headers
 
 
 def shell(active: str) -> Shell:
@@ -99,12 +128,44 @@ def history(request: Request, q: str = "", run: str = "", status: str = "", tool
         rows=rows[(page - 1) * PAGE_SIZE:page * PAGE_SIZE],
     )
 
-    only_results = "HX-Request" in request.headers and "HX-History-Restore-Request" not in request.headers
-    template = "history_results.html" if only_results else "history.html"
+    template = "history_results.html" if wants_fragment(request) else "history.html"
     response = templates.TemplateResponse(
         request, template, {"page": history_page})
     response.headers["Vary"] = "HX-Request"
     return response
+
+
+@app.api_route("/team", methods=READ_METHODS)
+def team(request: Request, id: str = "", box: Box = "squad"):
+    page = TeamPage(shell=shell("team"), team_id=id, box=box)
+    if id:
+        fill_team_page(page, request.app.state.live)
+
+    template = "team_result.html" if wants_fragment(request) else "team.html"
+    response = templates.TemplateResponse(request, template, {"page": page})
+    response.headers["Vary"] = "HX-Request"
+    return response
+
+
+def fill_team_page(page: TeamPage, live: LiveTeams) -> None:
+    match = TEAM_ID.fullmatch(page.team_id)
+    if match is None:
+        page.error = "Enter the number of your team, or paste the link to your Points page."
+        return
+    page.team_id = match[1]
+    started_at = time.perf_counter()
+    result = "failed"
+    try:
+        page.team, page.answer = live.answer(int(match[1]), page.box)
+        result = "answered"
+    except LiveError as error:
+        page.error = str(error)
+        result = "refused"
+    except FplUnavailable:
+        page.error = "FPL does not answer at the moment. It is often down for updates around a deadline."
+        result = "fpl_down"
+    finally:
+        TEAM_ANSWER_SECONDS.labels(page.box, result).observe(time.perf_counter() - started_at)
 
 
 def ratio(results: list[bool]) -> Ratio | None:

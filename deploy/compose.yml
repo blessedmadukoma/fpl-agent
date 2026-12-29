@@ -1,0 +1,50 @@
+name: fpl-agent
+
+x-hardening: &hardening
+  restart: unless-stopped
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  logging:
+    options:
+      max-size: 10m
+      max-file: "3"
+
+services:
+  web:
+    <<: *hardening
+    build: ..
+    init: true
+    tmpfs: [/tmp]
+    volumes: ["data:/app/data"]
+    environment:
+      METRICS_PORT: "9100"
+    networks: [tunnel, monitoring]
+    cpus: 1
+    mem_limit: 1g
+    memswap_limit: 1g
+    pids_limit: 256
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:10000/healthz', timeout=5)"]
+      interval: 30s
+      timeout: 10s
+      start_period: 60s
+
+  newt:
+    <<: *hardening
+    image: fosrl/newt:1.22.2
+    tmpfs: [/root/.config]
+    env_file: newt.env
+    networks: [tunnel]
+    sysctls:
+      net.mptcp.enabled: "0"
+    mem_limit: 128m
+    pids_limit: 100
+
+networks:
+  tunnel:
+  monitoring:
+    external: true
+
+volumes:
+  data:

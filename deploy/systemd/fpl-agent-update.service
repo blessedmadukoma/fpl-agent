@@ -1,0 +1,9 @@
+[Unit]
+Description=Deploy the newest fpl-agent commit on main
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/opt/fpl-agent/deploy/update.sh
+TimeoutStartSec=20min

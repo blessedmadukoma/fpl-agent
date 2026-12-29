@@ -1,0 +1,9 @@
+[Unit]
+Description=Check main for a new fpl-agent commit
+
+[Timer]
+OnBootSec=2min
+OnUnitInactiveSec=5min
+
+[Install]
+WantedBy=timers.target

@@ -893,6 +893,10 @@ step. The screen designs are in Figma, in three sections that match these releas
 | R2, owner questions | Step 19 | Ask | the owner, behind a passcode |
 | R3, public team ID | Step 20 and 21.4 | Ask with a team ID box | any visitor, within the 21.4 limits |
 
+**Added on 29 December 2026:** a team page at `/team`. A visitor enters a team ID and chooses
+one of three fixed questions: the squad, the transfers and captain, or the chips. It uses no
+model, so it needs no passcode and no model budget (ADR-0013). Typed questions stay in R2 and R3.
+
 Ship R1 first: it needs no model and no new FPL code. History lists recorded answers: evaluation
 runs in R1, live questions from R2. Login, visitors' own API keys, payments and a model choice
 per visitor are not part of Step 21. Add them only if the pilot shows a need. Telegram is

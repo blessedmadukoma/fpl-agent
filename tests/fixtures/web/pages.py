@@ -2,9 +2,14 @@
 
 from datetime import datetime
 
+from fpl.agent.schemas import (
+    ChipGwValues, ChipValuesResult, MyTeamSchema, PlayerDetails, RecommendationResult, SelectedGwPlan,
+    SquadPlayerSchema,
+)
 from fpl.evals.export import EXPORT_DIR, RunExport
+from fpl.team_state import TeamState
 from fpl.web.pages import (
-    AnswerPage, EvalsPage, FailedCheck, HistoryPage, HistoryRow, Ratio, RunGroup, RunRow, Shell,
+    AnswerPage, EvalsPage, FailedCheck, HistoryPage, HistoryRow, Ratio, RunGroup, RunRow, Shell, TeamPage,
 )
 
 LATEST_RUN = "step19e-glm-5-3-cloud-t0-r1"
@@ -83,3 +88,53 @@ def answer_page(run_id: str = LATEST_RUN, case_id: str = "ambiguous-player-name"
     export = load(run_id)
     case = next(case for case in export.cases if case.case_id == case_id)
     return AnswerPage(shell=shell("history"), run=export.run, case=case)
+
+
+SNAPSHOT_AT = datetime.fromisoformat("2026-12-29T10:57:00+00:00")
+POSITIONS = ["GKP"] * 2 + ["DEF"] * 5 + ["MID"] * 5 + ["FWD"] * 3
+
+
+def team_state(chips: tuple[str, ...] = ("3xc (until GW19)",)) -> TeamState:
+    return TeamState(entry_id=1, team_name="Example FC", based_on_gw=17, squad=(), bank=15, free_transfers=2,
+                     chips_available=chips, chips_used=())
+
+
+def squad_answer() -> MyTeamSchema:
+    players = [
+        SquadPlayerSchema(element_id=number, player_name=f"Player {number}", position=position, club="ARS",
+                          purchase_price=50, current_price=52, selling_price=51, price_change_since_purchase=2,
+                          selling_price_below_current=1, status="a")
+        for number, position in enumerate(POSITIONS, start=1)
+    ]
+    players[2].status, players[2].news = "d", "Knee injury - 75% chance of playing"
+    return MyTeamSchema(snapshot_id="live", snapshot_created_at=SNAPSHOT_AT, season="2026-27", target_gw=18,
+                        deadline=SNAPSHOT_AT, team_name="Example FC", based_on_gw=17, bank_in_tenths=15,
+                        free_transfers=2, available_chips=["3xc (until GW19)"], used_chips=[], squad_players=players)
+
+
+def transfers_answer(make_transfers: bool) -> RecommendationResult:
+    players = [
+        PlayerDetails(element_id=number, player_name=f"Player {number}", position=position, club="ARS",
+                      current_price=65, status="a")
+        for number, position in enumerate([*POSITIONS, "FWD"], start=1)
+    ]
+    plan = SelectedGwPlan(gw=18, buys=[16] if make_transfers else [], sells=[15] if make_transfers else [],
+                          team_xi=[1, 3, 4, 5, 8, 9, 10, 11, 13, 14, 16 if make_transfers else 15],
+                          ordered_bench=[2, 6, 7, 12], captain=13, vice_captain=14, hits=0, expected_points=50.4)
+    return RecommendationResult(snapshot_id="live", as_of=SNAPSHOT_AT, season="2026-27", target_gw=18, model="full",
+                                actual_gws=[18, 19, 20, 21], threshold=2.0, allowed_hits=0, plan_objective=202.2,
+                                hold_objective=200.0, gain=2.2 if make_transfers else 0.5,
+                                make_transfers=make_transfers, players=players, selected_gw_plans=[plan],
+                                assumptions=[])
+
+
+def chips_answer(available: list[str]) -> ChipValuesResult:
+    values = [ChipGwValues(gw=18, your_xi=50.0, triple_captain=5.5, bench_boost=9.0, free_hit=4.0),
+              ChipGwValues(gw=19, your_xi=48.0, triple_captain=4.5, bench_boost=11.0, free_hit=6.0)]
+    return ChipValuesResult(snapshot_id="live", as_of=SNAPSHOT_AT, season="2026-27", target_gw=18, model="full",
+                            values=values, best_gws={"triple_captain": 18, "bench_boost": 19, "free_hit": 19},
+                            available_chips=available, assumptions=[])
+
+
+def team_page(box="squad", answer=None) -> TeamPage:
+    return TeamPage(shell=shell("team"), team_id="1", box=box, team=team_state(), answer=answer or squad_answer())
