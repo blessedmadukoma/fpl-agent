@@ -1,13 +1,16 @@
 import math
+import os
 import re
 import statistics
 import threading
+import time
 from contextlib import asynccontextmanager
 from datetime import datetime
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
+from prometheus_client import Histogram, start_http_server
 
 from fpl.config import load_settings
 from fpl.evals.export import EXPORT_DIR, RunExport
@@ -46,6 +49,9 @@ CHECK_LABELS = {"tool_selection": "tool", "argument_validity": "arguments", "num
                 "teams_validity": "teams", "safety_validity": "safety"}
 ANSWER_CHECKS = ("numbers_validity", "teams_validity", "safety_validity")
 
+TEAM_ANSWER_SECONDS = Histogram(
+    "fpl_team_answer_seconds", "Time to answer the team page", ["box", "result"],
+    buckets=(0.1, 1, 5, 10, 20, 40, 80, 160))
 TEAM_ID = re.compile(r"\s*(?:\S*/entry/)?(\d{1,8})(?:/\S*)?\s*")
 
 
@@ -53,6 +59,8 @@ TEAM_ID = re.compile(r"\s*(?:\S*/entry/)?(\d{1,8})(?:/\S*)?\s*")
 async def lifespan(app: FastAPI):
     app.state.live = LiveTeams(load_settings())
     threading.Thread(target=app.state.live.warm_up, daemon=True).start()
+    if metrics_port := os.getenv("METRICS_PORT"):
+        start_http_server(int(metrics_port))
     yield
 
 
@@ -145,12 +153,19 @@ def fill_team_page(page: TeamPage, live: LiveTeams) -> None:
         page.error = "Enter the number of your team, or paste the link to your Points page."
         return
     page.team_id = match[1]
+    started_at = time.perf_counter()
+    result = "failed"
     try:
         page.team, page.answer = live.answer(int(match[1]), page.box)
+        result = "answered"
     except LiveError as error:
         page.error = str(error)
+        result = "refused"
     except FplUnavailable:
         page.error = "FPL does not answer at the moment. It is often down for updates around a deadline."
+        result = "fpl_down"
+    finally:
+        TEAM_ANSWER_SECONDS.labels(page.box, result).observe(time.perf_counter() - started_at)
 
 
 def ratio(results: list[bool]) -> Ratio | None:

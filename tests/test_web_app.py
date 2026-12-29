@@ -3,6 +3,7 @@
 import pytest
 from fastapi.testclient import TestClient
 from fixtures.web.pages import squad_answer, team_state
+from prometheus_client import REGISTRY
 
 from fpl.fplapi import FplUnavailable
 from fpl.live import LiveError
@@ -104,14 +105,21 @@ def test_team_page_refuses_other_text(team_id):
     assert app.state.live.asked == []
 
 
-@pytest.mark.parametrize("error, message", [
-    (LiveError("The GW18 deadline has passed."), "The GW18 deadline has passed."),
-    (FplUnavailable("secret path"), "FPL does not answer at the moment"),
+def count_answers(result):
+    return REGISTRY.get_sample_value("fpl_team_answer_seconds_count", {"box": "squad", "result": result}) or 0
+
+
+@pytest.mark.parametrize("error, message, result", [
+    (LiveError("The GW18 deadline has passed."), "The GW18 deadline has passed.", "refused"),
+    (FplUnavailable("secret path"), "FPL does not answer at the moment", "fpl_down"),
 ])
-def test_team_page_explains_a_failure(error, message):
+def test_team_page_explains_and_counts_a_failure(error, message, result):
     app.state.live = FakeLive(error)
+    before = count_answers(result)
 
     response = client.get("/team", params={"id": "1"})
+
+    assert count_answers(result) == before + 1
 
     assert response.status_code == 200
     assert message in response.text
