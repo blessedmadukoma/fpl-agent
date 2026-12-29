@@ -89,7 +89,7 @@ def shell(active: str) -> Shell:
 
 @app.api_route("/", methods=READ_METHODS)
 def home():
-    return RedirectResponse("/evals")
+    return RedirectResponse("/team")
 
 
 @app.api_route("/healthz", methods=READ_METHODS, response_class=PlainTextResponse)

@@ -16,24 +16,37 @@
 {% macro doubt(player) %}{% if player.status != "a" %}{{ badge("warning", player.news or "Not available") }}{% endif %}{% endmacro %}
 
 <div class="team" id="team">
-{% if page.error %}
-<p class="notice" role="alert">{{ page.error }}</p>
-{% elif page.team %}
-<section class="section" aria-labelledby="team-title">
+{% if page.team %}
+<section class="section team-head" aria-labelledby="team-title">
   <div class="section-head">
     <h2 id="team-title">{{ page.team.team_name }}</h2>
     <p class="meta">For GW{{ answer.target_gw }}, from your squad at the GW{{ page.team.based_on_gw }} deadline. Later transfers may be missing.</p>
   </div>
-  <nav class="boxes" aria-label="Choose a question">
+  <p class="card-label" id="boxes-label">Choose what to see</p>
+  <nav class="boxes" aria-labelledby="boxes-label">
     {% for name, title, note in boxes %}
     {% set link = "/team?" ~ {"id": page.team_id, "box": name}|urlencode %}
-    <a class="box" href="{{ link }}" hx-get="{{ link }}" hx-target="#team" hx-swap="outerHTML" hx-push-url="true" hx-indicator="#busy" hx-sync="#team:drop"{% if name == page.box %} aria-current="true"{% endif %}>
-      <strong>{{ title }}</strong><span>{{ note }}</span>
+    <a class="box" id="box-{{ name }}" href="{{ link }}" hx-get="{{ link }}" hx-target="#team" hx-swap="outerHTML" hx-push-url="true" hx-indicator="closest .box, #team" hx-sync="#team:drop"{% if name == page.box %} aria-current="true"{% endif %}>
+      <strong>{{ title }}</strong><span class="box-note">{{ note }}</span><span class="spinner" aria-hidden="true"></span>
     </a>
     {% endfor %}
   </nav>
 </section>
+{% endif %}
 
+<div class="card busy" role="status">
+  <span class="spinner" aria-hidden="true"></span>
+  <div>
+    <p class="busy-title">Working it out</p>
+    <p class="meta">This normally takes 5 to 20 seconds.</p>
+    <p class="meta busy-late">Still working. The first team after a quiet period takes about a minute.</p>
+  </div>
+</div>
+
+{% if page.error %}
+<p class="notice team-answer" role="alert">{{ page.error }}</p>
+{% elif page.team %}
+<div class="team-answer">
 {% if page.box == "squad" %}
 <section class="section" aria-label="My team">
   <div class="stats">
@@ -120,5 +133,6 @@
 {% endif %}
 
 <p class="meta">Estimates from FPL data and bookmaker odds, not promises. Data from {{ (answer.snapshot_created_at if page.box == "squad" else answer.as_of).strftime("%-d %b, %H:%M") }} UTC. Check the injury news before you act.</p>
+</div>
 {% endif %}
 </div>

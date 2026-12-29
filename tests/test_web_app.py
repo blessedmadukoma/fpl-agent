@@ -70,6 +70,12 @@ class FakeLive:
         return team_state(), squad_answer()
 
 
+def test_the_bare_address_opens_the_team_page():
+    response = client.get("/", follow_redirects=False)
+
+    assert response.headers["location"] == "/team"
+
+
 def test_team_page_starts_empty():
     app.state.live = FakeLive()
 
