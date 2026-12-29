@@ -122,7 +122,7 @@ def wants_fragment(request: Request) -> bool:
 @app.api_route("/", methods=READ_METHODS)
 def home(request: Request):
     """The start page, also for a visitor whose team is known."""
-    return team_response(request, TeamPage(last_team=request.cookies.get(TEAM_COOKIE, "")), "team.html")
+    return team_response(request, TeamPage(), "team.html")
 
 
 @app.api_route("/healthz", methods=READ_METHODS, response_class=PlainTextResponse)

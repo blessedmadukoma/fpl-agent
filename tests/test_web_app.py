@@ -218,13 +218,11 @@ def test_the_browser_remembers_the_last_team(site):
 
 def test_the_start_page_never_leads_to_the_last_team_by_itself(site):
     visitor = site(FakeLive(ready=True))
-    assert "again" not in visitor.get("/").text
     visitor.get("/team/7")
 
     response = visitor.get("/", follow_redirects=False)
 
     assert response.status_code == 200 and "What should you do this gameweek?" in response.text
-    assert '<a class="link" href="/team/7">Open team 7 again</a>' in response.text
 
 
 @pytest.mark.parametrize("path", ["/team/0", "/team/abc", "/team/123456789", "/team/7?goal=ignore"])
