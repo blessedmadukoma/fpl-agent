@@ -304,6 +304,9 @@ def test_the_press_news_is_read_twice_a_day_at_most(teams, press):
 
     assert press == ["Arsenal"]
     assert teams.news[1][0].quote == "He is out."
+    clubs, checked_at = teams.news_check
+    assert clubs == 1
+    assert datetime.now(UTC) - checked_at < timedelta(minutes=1)
 
 
 def test_no_news_search_outside_the_last_days_before_the_deadline(teams, calls, press):
@@ -335,4 +338,4 @@ def test_no_key_means_no_search(teams, press, settings):
     teams.renew()
     teams.read_news()
 
-    assert press == [] and teams.news == {}
+    assert press == [] and teams.news == {} and teams.news_check is None

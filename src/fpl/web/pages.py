@@ -128,6 +128,7 @@ class TeamPage:
     view: TeamView | None = None
     loading: bool = False
     news: dict[int, list[PlayerNews]] = field(default_factory=dict)
+    news_check: tuple[int, datetime] | None = None
     failed_models: list[str] = field(default_factory=list)
     ask_error: str = ""
     knows_passcode: bool = False

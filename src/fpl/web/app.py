@@ -275,7 +275,7 @@ def keep_cookie(response: Response, name: str, value: str, path: str, samesite: 
 def team_response(request: Request, page: TeamPage, template: str) -> Response:
     live = request.app.state.live
     page.knows_passcode = live.may_ask(request.cookies.get(PASSCODE_COOKIE, ""))
-    page.news = live.news
+    page.news, page.news_check = live.news, live.news_check
     response = templates.TemplateResponse(request, template, {"page": page})
     if page.view:
         keep_cookie(response, TEAM_COOKIE, page.team_id, "/team", samesite="lax")

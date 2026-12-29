@@ -104,6 +104,15 @@ def load_news(con, season: str, gw: int) -> dict[int, list[PlayerNews]]:
     return news
 
 
+def last_check(con, season: str, gw: int) -> tuple[int, datetime] | None:
+    """How many clubs were searched for this gameweek, and when the last search was."""
+    if not table_exists(con, "news_checks"):
+        return None
+    count, last = con.execute("select count(*), epoch(max(checked_at)) from news_checks where season = ? and gw = ?",
+                              [season, gw]).fetchone()
+    return (count, datetime.fromtimestamp(last, UTC)) if count else None
+
+
 def find_articles(settings: Settings, club: str, deadline: datetime) -> list[Article]:
     """Articles about the club from the last 60 hours before the deadline."""
     response = httpx.post(SEARCH_URL, headers={"Authorization": f"Bearer {settings.tavily_api_key}"}, timeout=30, json={

@@ -34,7 +34,7 @@ from fpl.ingest.current import update_current
 from fpl.ingest.history import ensure_history
 from fpl.ingest.odds import load_odds
 from fpl.news import (
-    WINDOW, PlayerNews, clubs_to_check, find_articles, known_articles, load_news, read_article, save_club,
+    WINDOW, PlayerNews, clubs_to_check, find_articles, known_articles, last_check, load_news, read_article, save_club,
 )
 from fpl.optimise.chip_decision import ChipOption
 from fpl.options import GameweekOptions, Goal, build_options
@@ -131,6 +131,7 @@ class LiveTeams:
         self._model_answers: Counter = Counter()
         self.choices: list[LiveChoice] = []
         self.news: dict[int, list[PlayerNews]] = {}
+        self.news_check: tuple[int, datetime] | None = None
 
     def run(self) -> None:
         """Show the saved views at once, then renew them for as long as the server runs."""
@@ -187,7 +188,7 @@ class LiveTeams:
             players = query(con, "select element, web_name, team, news_added from state where season = ? and gw = ?",
                             [season, data.gw])
             clubs, known = clubs_to_check(con, season, data.gw), known_articles(con, season, data.gw)
-            self.news = load_news(con, season, data.gw)
+            self.news, self.news_check = load_news(con, season, data.gw), last_check(con, season, data.gw)
         if not data.deadline - WINDOW <= datetime.now(UTC) < data.deadline:
             return
         for club in clubs.itertuples():
@@ -201,7 +202,7 @@ class LiveTeams:
             known |= set(found)
             with self._turn(), connect(settings) as con:
                 save_club(con, season, data.gw, club.team_id, found)
-                self.news = load_news(con, season, data.gw)
+                self.news, self.news_check = load_news(con, season, data.gw), last_check(con, season, data.gw)
 
     def ready_view(self, entry_id: int) -> TeamView | None:
         """The prepared view, without a wait."""

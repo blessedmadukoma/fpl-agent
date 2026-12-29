@@ -198,6 +198,7 @@
   {% else %}
   <p>FPL reports no injury, doubt or suspension for the players in your squad and in these plans.</p>
   {% endif %}
+  {% if page.news_check %}<p class="meta">Searched what managers said for {{ page.news_check[0] }} of 20 clubs, last {{ local_time(page.news_check[1]) }}. {% if not press %}No usable quote about these players yet.{% endif %}</p>{% endif %}
   {% if not view.locked %}{% call note("warning") %}Look at the news again just before the deadline. This page has the FPL data from {{ local_time(view.as_of) }}.{% endcall %}{% endif %}
 </section>
 
