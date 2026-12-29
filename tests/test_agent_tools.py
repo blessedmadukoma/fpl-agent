@@ -225,7 +225,7 @@ def test_missing_player(frozen_team):
             "delete from state where season = '2026-27' and gw = 6 and element = 15")
 
     with connect_path(frozen_team.database_path, read_only=True) as con:
-        with pytest.raises(Exception, match="Player 15 not found in state table"):
+        with pytest.raises(Exception, match="Player 15 is missing in"):
             get_my_team(frozen_team.context, con)
 
 
@@ -235,7 +235,7 @@ def test_missing_club(frozen_team):
             "delete from teams where season = '2026-27' and team_id = 1")
 
     with connect_path(frozen_team.database_path, read_only=True) as con:
-        with pytest.raises(Exception, match="Club with team ID 1 not found in teams table"):
+        with pytest.raises(Exception, match="Club 1 is missing"):
             get_my_team(frozen_team.context, con)
 
 
