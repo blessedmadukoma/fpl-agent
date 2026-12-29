@@ -168,7 +168,7 @@ def _moves(plan: GwPlan, players: pd.DataFrame, matches: pd.DataFrame, team: Tea
         elif sell.price > buy.price:
             reason += f", but this sale frees £{(sell.price - buy.price) / 10:.1f}m for the other transfers"
         moves.append(Move(sell=sell, buy=buy, reason=f"{reason}."))
-    return moves
+    return sorted(moves, key=lambda move: move.sell.expected_points - move.buy.expected_points)
 
 
 def _move_player(element: int, price: int, players: pd.DataFrame, matches: pd.DataFrame) -> MovePlayer:

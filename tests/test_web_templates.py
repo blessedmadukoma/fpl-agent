@@ -84,6 +84,16 @@ def test_only_the_chosen_goal_is_visible_at_first():
     assert 'data-goal="week">' in html
 
 
+def test_the_recommended_plan_is_open_at_first_although_another_has_more_points():
+    plans = [SavedPlan("Projection model", gameweek_plan()), SavedPlan("", gameweek_plan("Free Hit", chip="freehit", points=9.0))]
+    html = render("team_view.html", team_page(team_view([saved_week(plans=plans)])))
+    season = html[html.index('data-goal="season"'):html.index('data-goal="week"')]
+
+    assert season.index("Free Hit") < season.index("No transfer")
+    assert 'data-show="season-2" aria-pressed="true"' in season and 'data-panel="season-1" hidden' in season
+    assert season.count("Recommended.") == 1
+
+
 def test_a_transfer_shows_the_matches_and_the_reason():
     plan = gameweek_plan(buys=["Player 16"]).model_copy(update={"moves": [move()]})
     html = render("team_view.html", team_page(team_view([saved_week(plans=[SavedPlan("Projection model", plan)])])))

@@ -44,6 +44,10 @@ class PlanGroup:
     choices: list[SavedPlan]
     actual_points: int | None
 
+    @property
+    def recommended(self) -> bool:
+        return any(saved.chosen_by == PROJECTION_MODEL for saved in self.choices)
+
 
 @dataclass
 class LiveChoice:
@@ -124,16 +128,14 @@ def _saved_plan(row, stats: pd.DataFrame | None) -> SavedPlan:
 
 
 def group_plans(plans: Iterable[SavedPlan]) -> list[PlanGroup]:
-    """Put equal plans together, with the newest numbers: the projection model first, then the most chosen ones."""
+    """Put equal plans together, with the newest numbers, from the most expected points to the fewest."""
     groups = {}
     for saved in sorted(plans, key=lambda saved: saved.saved_at, reverse=True):
         groups.setdefault(_key(saved.plan), PlanGroup(saved.plan, [], saved.actual_points))
     for saved in plans:
         if saved.chosen_by:
             groups[_key(saved.plan)].choices.append(saved)
-    return sorted(groups.values(), key=lambda group: (
-        all(saved.chosen_by != PROJECTION_MODEL for saved in group.choices),
-        -len(group.choices), -group.plan.expected_points))
+    return sorted(groups.values(), key=lambda group: -group.plan.expected_points)
 
 
 def live_choices(con: duckdb.DuckDBPyConnection, season: str) -> list[LiveChoice]:

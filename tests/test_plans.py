@@ -72,7 +72,7 @@ def test_a_finished_gameweek_shows_the_real_points_of_every_plan(con):
         "No transfer": 40, "1 transfer": 40, "Triple Captain": 50}
 
 
-def test_equal_plans_are_shown_once_with_everyone_who_chose_them():
+def test_equal_plans_are_shown_once_from_the_most_points_to_the_fewest():
     hold, transfer = gameweek_plan(), gameweek_plan("1 transfer", buys=["Player 16"], points=4.5)
     another_captain = gameweek_plan(captain=14, points=5.0)
 
@@ -81,7 +81,8 @@ def test_equal_plans_are_shown_once_with_everyone_who_chose_them():
         SavedPlan("", hold), SavedPlan("", transfer), SavedPlan("", another_captain)])
 
     assert [(group.plan.title, [saved.chosen_by for saved in group.choices]) for group in groups] == [
-        ("No transfer", ["Projection model"]), ("1 transfer", ["GLM 5.4", "Kimi K3.1 Pro"]), ("No transfer", [])]
+        ("No transfer", []), ("1 transfer", ["GLM 5.4", "Kimi K3.1 Pro"]), ("No transfer", ["Projection model"])]
+    assert [group.recommended for group in groups] == [False, False, True]
 
 
 def test_live_choices_compare_each_model_with_the_projection_model(con):

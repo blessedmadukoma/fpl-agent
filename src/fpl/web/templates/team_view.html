@@ -130,16 +130,17 @@
   <p class="wrap message">GW{{ view.gw }} has started, so its plans are closed. The plan for the next gameweek comes when the last match is finished.</p>
   {% else %}
   {% set groups = week.plans|group_plans %}
+  {% set shown = groups|selectattr("recommended")|first or groups[0] %}
   <div class="wrap plans" role="group" aria-label="Plans">
     {% for group in groups %}
-    <button type="button" data-show="{{ goal }}-{{ loop.index }}" aria-pressed="{{ "true" if loop.first else "false" }}">
+    <button type="button" data-show="{{ goal }}-{{ loop.index }}" aria-pressed="{{ "true" if group is sameas shown else "false" }}">
       <strong>{{ group.plan.title }}</strong> <strong class="number">{{ points(group.plan.expected_points) }}</strong>
-      <span>{% if group.choices %}Chosen by {{ group.choices|map(attribute="chosen_by")|join(", ") }}{% else %}Not chosen{% endif %}</span>
+      <span>{% if group.recommended %}Recommended. {% endif %}{% if group.choices %}Chosen by {{ group.choices|map(attribute="chosen_by")|join(", ") }}{% else %}Not chosen{% endif %}</span>
     </button>
     {% endfor %}
   </div>
   {% for group in groups %}
-  <section class="wrap plan" data-panel="{{ goal }}-{{ loop.index }}"{% if not loop.first %} hidden{% endif %}>
+  <section class="wrap plan" data-panel="{{ goal }}-{{ loop.index }}"{% if group is not sameas shown %} hidden{% endif %}>
     {{ decision(group.plan, group.choices) }}{{ lineup(group.plan) }}
   </section>
   {% endfor %}

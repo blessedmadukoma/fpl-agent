@@ -149,8 +149,8 @@ tbody th { font-weight: 600; }
 #shirt .body { fill: var(--kit, #ffffff); }
 #shirt .sleeve { fill: var(--sleeve, var(--kit, #ffffff)); }
 .hidden-symbol { position: absolute; width: 0; height: 0; }
-.armband { position: absolute; top: 9px; right: -9px; width: 19px; background: #000000; color: #ffffff; font-size: 12px; font-weight: 800; line-height: 15px; transform: rotate(-28deg); }
-.shirt-icon .badge { position: absolute; top: -6px; left: -2px; }
+.armband { position: absolute; top: 21px; left: 33px; width: 17px; border-radius: 50%; background: #ffffff; color: #000000; font-size: 11px; font-weight: 700; line-height: 17px; }
+.shirt-icon .badge { position: absolute; top: 20px; left: 0; }
 .shirt-name { max-width: 100%; overflow: hidden; font-size: 12.5px; font-weight: 600; line-height: 16px; text-overflow: ellipsis; white-space: nowrap; }
 .shirt-note { font-size: 12px; line-height: 15px; white-space: nowrap; }
 [data-view="list"] .pitch, :root:not([data-view="list"]) .lineup-list { display: none; }
