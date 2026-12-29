@@ -3,18 +3,16 @@
 from __future__ import annotations
 
 import json
-from typing import Literal
 
 import httpx
 from pydantic import BaseModel, ValidationError
 
 from fpl.config import Settings
-from fpl.options import HORIZON, GameweekOptions, GameweekPlan, PlanPlayer
+from fpl.options import HORIZON, GameweekOptions, GameweekPlan, Goal, PlanPlayer
 
 ADVISERS = {"kimi-k3.1-pro": "Kimi K3.1 Pro", "deepseek-v4.1-flash:1214": "DeepSeek V4.1 Flash", "glm-5.4": "GLM 5.4"}
 TIMEOUT_S = 120
 
-Goal = Literal["season", "week"]
 GOALS: dict[Goal, str] = {
     "season": "the most points over the rest of the season. Weigh this gameweek against the later value of \
 transfers and chips.",
@@ -42,11 +40,6 @@ class Choice(BaseModel):
     captain: str
     vice_captain: str
     reason: str
-
-
-def signature(model: str, goal: Goal) -> str:
-    """The name that the page shows and that a saved choice is stored under."""
-    return ADVISERS[model] if goal == "season" else f"{ADVISERS[model]}, this gameweek only"
 
 
 def ask(settings: Settings, model: str, options: GameweekOptions, goal: Goal) -> GameweekPlan:

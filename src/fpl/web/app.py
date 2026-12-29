@@ -16,11 +16,11 @@ from fastapi.responses import PlainTextResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from prometheus_client import Histogram, start_http_server
 
-from fpl.advisers import Goal
 from fpl.config import load_settings
 from fpl.evals.export import EXPORT_DIR, RunExport
 from fpl.fplapi import FplUnavailable
 from fpl.live import Box, LiveError, LiveTeams
+from fpl.options import Goal
 from fpl.web.pages import (
     AnswerPage,
     EvalsPage,
@@ -172,22 +172,21 @@ def history(request: Request, q: str = "", run: str = "", status: str = "", tool
 
 
 @app.api_route("/team", methods=READ_METHODS)
-def team(request: Request, id: str = "", box: Box = "squad"):
-    page = TeamPage(shell=shell("team"), team_id=id, box=box)
+def team(request: Request, id: str = "", box: Box = "squad", goal: Goal = "season"):
+    page = TeamPage(shell=shell("team"), team_id=id, box=box, goal=goal)
     if id:
         fill_team_page(page, request.app.state.live)
     return team_response(request, page)
 
 
 @app.post("/team/models")
-async def ask_models(request: Request, id: str = ""):
+async def ask_models(request: Request, id: str = "", goal: Goal = "season"):
     """Let the language models choose a plan. Only this address can start a model request."""
     form = parse_qs((await read_body(request, MAX_FORM_BYTES)).decode(errors="replace"))
     passcode = form.get("passcode", [request.cookies.get(PASSCODE_COOKIE, "")])[0].strip()
     live = request.app.state.live
-    page = TeamPage(shell=shell("team"), team_id=id, box="plans")
-    goal = "week" if form.get("goal") == ["week"] else "season"
-    await run_in_threadpool(fill_team_page, page, live, passcode, goal)
+    page = TeamPage(shell=shell("team"), team_id=id, box="plans", goal=goal)
+    await run_in_threadpool(fill_team_page, page, live, passcode)
 
     response = team_response(request, page)
     if live.may_ask(passcode):
@@ -204,8 +203,7 @@ def team_response(request: Request, page: TeamPage) -> Response:
     return response
 
 
-def fill_team_page(page: TeamPage, live: LiveTeams, passcode: str | None = None,
-                   goal: Goal = "season") -> None:
+def fill_team_page(page: TeamPage, live: LiveTeams, passcode: str | None = None) -> None:
     match = TEAM_ID.fullmatch(page.team_id)
     if match is None:
         page.error = "Enter the number of your team, or paste the link to your Points page."
@@ -215,8 +213,8 @@ def fill_team_page(page: TeamPage, live: LiveTeams, passcode: str | None = None,
     result = "failed"
     try:
         if passcode is not None:
-            page.failed_models = ask_the_models(page, live, int(match[1]), passcode, goal)
-        page.team, page.answer = live.answer(int(match[1]), page.box)
+            page.failed_models = ask_the_models(page, live, int(match[1]), passcode)
+        page.team, page.answer = live.answer(int(match[1]), page.box, page.goal)
         result = "answered"
     except LiveError as error:
         page.error = str(error)
@@ -228,10 +226,10 @@ def fill_team_page(page: TeamPage, live: LiveTeams, passcode: str | None = None,
         TEAM_ANSWER_SECONDS.labels(page.box, result).observe(time.perf_counter() - started_at)
 
 
-def ask_the_models(page: TeamPage, live: LiveTeams, entry_id: int, passcode: str, goal: Goal) -> list[str]:
+def ask_the_models(page: TeamPage, live: LiveTeams, entry_id: int, passcode: str) -> list[str]:
     """A refused question must not hide the saved plans, so its reason goes into the page."""
     try:
-        return live.ask_models(entry_id, passcode, goal)
+        return live.ask_models(entry_id, passcode, page.goal)
     except LiveError as error:
         page.ask_error = str(error)
         return []

@@ -5,6 +5,7 @@ from typing import Literal
 from fpl.agent.schemas import PlayerDetails
 from fpl.evals.export import Case, Run
 from fpl.live import Answer, Box
+from fpl.options import Goal
 from fpl.team_state import TeamState
 
 
@@ -105,6 +106,7 @@ class TeamPage:
     shell: Shell
     team_id: str = ""
     box: Box = "squad"
+    goal: Goal = "season"
     team: TeamState | None = None
     answer: Answer | None = None
     failed_models: list[str] = field(default_factory=list)

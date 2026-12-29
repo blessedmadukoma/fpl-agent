@@ -160,19 +160,22 @@
 {% elif page.box == "plans" %}
 {% if page.failed_models %}<p class="notice" role="alert">No usable answer from {{ page.failed_models|join(" and ") }}. Try again later.</p>{% endif %}
 {% if page.ask_error %}<p class="notice" role="alert">{{ page.ask_error }}</p>{% endif %}
+<nav class="goals" aria-label="Goal">
+  <span class="card-label">Goal: the most points</span>
+  {% for goal, label in [("season", "This season"), ("week", "GW" ~ answer.target_gw ~ " only")] %}
+  {% set link = "/team?" ~ {"id": page.team_id, "box": "plans", "goal": goal}|urlencode %}
+  <a href="{{ link }}" id="goal-{{ goal }}" hx-get="{{ link }}" hx-target="#team" hx-swap="outerHTML" hx-push-url="true" hx-indicator="#team" hx-sync="#team:drop"{% if goal == page.goal %} aria-current="true"{% endif %}>{{ label }}</a>
+  {% endfor %}
+</nav>
 {% if answer.models_to_ask %}
-{% set ask_link = "/team/models?" ~ {"id": page.team_id}|urlencode %}
+{% set ask_link = "/team/models?" ~ {"id": page.team_id, "goal": page.goal}|urlencode %}
 <form class="ask-models" action="{{ ask_link }}" method="post" hx-post="{{ ask_link }}" hx-target="#team" hx-swap="outerHTML" hx-indicator="#team" hx-disabled-elt="find button">
-  <label class="card-label" for="goal">Goal</label>
-  <select id="goal" name="goal">
-    {% for goal in answer.models_to_ask %}<option value="{{ goal }}">{{ "Most points this season" if goal == "season" else "Most points in GW" ~ answer.target_gw ~ " only" }}</option>{% endfor %}
-  </select>
   {% if not page.knows_passcode %}
   <label class="visually-hidden" for="passcode">Passcode</label>
   <span class="search"><input id="passcode" type="password" name="passcode" placeholder="Passcode" autocomplete="current-password" required></span>
   {% endif %}
-  <button class="button button-primary" type="submit"><span class="spinner" aria-hidden="true"></span>Ask the models</button>
-  <p class="meta">{{ answer.advisers[:-1]|join(", ") }} and {{ answer.advisers[-1] }} each choose a plan, a captain and whether to play a chip. They do not see the choice of the projection model. A team can ask once a day for each goal.{% if not page.knows_passcode %} The models cost money, so ask Blessed for the passcode.{% endif %}</p>
+  <button class="button button-primary" type="submit"><span class="spinner" aria-hidden="true"></span>Ask {{ answer.models_to_ask|join(", ") }}</button>
+  <p class="meta">Each model chooses a plan, a captain and whether to play a chip for this goal, without seeing the choice of the projection model. A team can ask once a day for each goal.{% if not page.knows_passcode %} The models cost money, so ask Blessed for the passcode.{% endif %}</p>
 </form>
 {% endif %}
 {% for week in answer.gameweeks %}

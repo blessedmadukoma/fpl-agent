@@ -161,7 +161,7 @@ def gameweek_options(gw=18) -> GameweekOptions:
 
 def plans_answer(gameweeks=(), own_results=None, models=("GLM 5.4",)) -> PlansAnswer:
     return PlansAnswer(target_gw=18, as_of=SNAPSHOT_AT, options=gameweek_options(), gameweeks=list(gameweeks),
-                       own_results=own_results or {}, models_to_ask={"season": list(models), "week": list(models)})
+                       own_results=own_results or {}, models_to_ask=list(models))
 
 
 def team_page(box="squad", answer=None) -> TeamPage:

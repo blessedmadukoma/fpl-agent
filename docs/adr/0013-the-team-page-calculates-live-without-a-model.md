@@ -18,7 +18,7 @@ Friends need a way to use the FPL agent before GW20. They know their team ID, bu
 
 ### Plans and results
 
-The solver builds legal plans for the next GW: no transfer, the best transfers, and each chip that it can value. The projection model marks one, and it follows its own chip schedule, also for the Free Hit. A visitor with the passcode can ask three models on Ollama Cloud to choose one too, for one of two goals: the season or this gameweek only. A model returns a letter, a captain and a reason. The code rejects a plan that is not in the list and a captain who does not start, so a model cannot make an illegal team.
+The solver builds legal plans for the next GW: no transfer, the best transfers, and each chip that it can value. The projection model marks one, and it follows its own chip schedule, also for the Free Hit. A visitor with the passcode can ask three models on Ollama Cloud to choose one too, for one of two goals: the season or this gameweek only. The page shows only the choices for the goal in view. A model returns a letter, a captain and a reason. The code rejects a plan that is not in the list and a captain who does not start, so a model cannot make an illegal team.
 
 The page saves the plans and the choices in `saved_plans`. When the GW is finished, it adds the points that each plan scored.
 

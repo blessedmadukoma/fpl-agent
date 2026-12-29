@@ -20,21 +20,39 @@ def con():
 
 
 def test_no_plans_are_saved_at_first(con):
-    assert saved_gameweeks(con, 1, "2026-27") == []
-    assert models_asked_today(con, 1, "2026-27", 18) == set()
+    assert saved_gameweeks(con, 1, "2026-27", "season") == []
+    assert models_asked_today(con, 1, "2026-27", 18, "season") == set()
 
 
 def test_new_options_replace_the_old_ones_and_keep_the_model_choices(con):
     options = gameweek_options()
     save_options(con, 1, options)
-    save_choice(con, 1, options, "GLM 5.4", options.plans[2])
+    save_choice(con, 1, options, "GLM 5.4", "season", options.plans[2])
     save_options(con, 1, options.model_copy(update={"model_choice": 1}))
 
-    [week] = saved_gameweeks(con, 1, "2026-27")
+    [week] = saved_gameweeks(con, 1, "2026-27", "season")
 
     assert [(saved.chosen_by, saved.plan.title, saved.actual_points) for saved in week.plans] == [
-        ("Projection model", "1 transfer", None), ("GLM 5.4", "Triple Captain", None)]
-    assert models_asked_today(con, 1, "2026-27", 18) == {"GLM 5.4"}
+        ("Projection model", "1 transfer", None), ("GLM 5.4", "Triple Captain", None), ("", "No transfer", None)]
+    assert models_asked_today(con, 1, "2026-27", 18, "season") == {"GLM 5.4"}
+
+
+def test_each_goal_shows_only_its_own_choices(con):
+    options = gameweek_options()
+    save_options(con, 1, options)
+    save_choice(con, 1, options, "GLM 5.4", "season", options.plans[0])
+    save_choice(con, 1, options, "Kimi K3.1 Pro", "week", options.plans[2])
+
+    [season] = saved_gameweeks(con, 1, "2026-27", "season")
+    [week] = saved_gameweeks(con, 1, "2026-27", "week")
+
+    assert [(saved.chosen_by, saved.plan.title) for saved in season.plans] == [
+        ("Projection model", "No transfer"), ("GLM 5.4", "No transfer"), ("", "1 transfer"), ("", "Triple Captain")]
+    assert [(saved.chosen_by, saved.plan.title) for saved in week.plans] == [
+        ("Projection model", options.best_now.title), ("Kimi K3.1 Pro", "Triple Captain"), ("", "No transfer")]
+    assert week.plans[0].plan.reason == "The most expected points in GW18."
+    assert all(not saved.plan.reason for saved in season.plans + week.plans if not saved.chosen_by)
+    assert models_asked_today(con, 1, "2026-27", 18, "week") == {"Kimi K3.1 Pro"}
 
 
 def test_a_finished_gameweek_shows_the_real_points_of_every_plan(con):
@@ -42,11 +60,11 @@ def test_a_finished_gameweek_shows_the_real_points_of_every_plan(con):
     save_options(con, 1, gameweek_options(gw=18))
     save_options(con, 2, gameweek_options(gw=17))
 
-    weeks = saved_gameweeks(con, 1, "2026-27")
+    weeks = saved_gameweeks(con, 1, "2026-27", "season")
 
     assert [week.gw for week in weeks] == [18, 17]
     assert {saved.plan.title: saved.actual_points for saved in weeks[1].plans} == {
-        "No transfer": 40, "Triple Captain": 50}
+        "No transfer": 40, "1 transfer": 40, "Triple Captain": 50}
 
 
 def stats(**minutes):

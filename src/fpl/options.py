@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from typing import Literal
 
 import duckdb
 import pandas as pd
@@ -16,6 +17,7 @@ from fpl.projections.horizon import horizon_table
 from fpl.recommend import recommend_from_projections
 from fpl.team_state import TeamState
 
+Goal = Literal["season", "week"]
 HORIZON = 4
 THRESHOLD = 2.0
 
@@ -62,6 +64,10 @@ class GameweekOptions(BaseModel):
     model_choice: int
     free_transfers: int
     chips: list[ChipOption]
+
+    @property
+    def best_now(self) -> GameweekPlan:
+        return max(self.plans, key=lambda plan: plan.expected_points)
 
 
 def build_options(context: dict, con: duckdb.DuckDBPyConnection) -> GameweekOptions:

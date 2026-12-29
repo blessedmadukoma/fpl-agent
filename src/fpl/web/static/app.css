@@ -431,10 +431,14 @@ summary::-webkit-details-marker { display: none; }
 .shirt-name { max-width: 100%; padding: 1px 6px; border-radius: 4px; background: #1c1917; font-size: 12px; font-weight: 500; line-height: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .shirt-points { font-size: 12px; line-height: 16px; }
 
+.goals { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.goals a { padding: 6px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); font-size: 13px; font-weight: 500; line-height: 18px; }
+.goals a:hover { text-decoration: none; border-color: var(--ink); }
+.goals a[aria-current="true"] { background: var(--ink); border-color: var(--ink); color: var(--on-ink); }
+
 .ask-models { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
 .ask-models .button { align-items: center; gap: 8px; padding: 8px 16px; font-size: 14px; }
 .ask-models .meta { flex: 1 1 100%; }
-.ask-models select { min-height: 38px; padding: 0 12px; border: 1px solid var(--input-line); border-radius: 8px; background: var(--bg); color: var(--ink); font: inherit; }
 .plans .chip-choice { font-size: 13px; }
 .plans th[scope="row"] { font-weight: 400; }
 .plans th[scope="row"] > * { display: block; }

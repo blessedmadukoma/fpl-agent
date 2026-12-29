@@ -66,7 +66,7 @@ class FakeLive:
         self.error = error
         self.asked = []
 
-    def answer(self, entry_id, box):
+    def answer(self, entry_id, box, goal):
         self.asked.append((entry_id, box))
         if self.error is not None:
             raise self.error
@@ -202,11 +202,11 @@ def test_team_page_refuses_an_unknown_box():
     assert client.get("/team", params={"id": "1", "box": "wildcard"}).status_code == 422
 
 
-def ask(passcode, **cookies):
+def ask(passcode, goal="season", **cookies):
     app.state.live = FakeLive()
     visitor = TestClient(app, base_url="https://testserver", cookies=cookies)
     body = f"passcode={passcode}" if passcode is not None else ""
-    return visitor.post("/team/models?id=1", content=body)
+    return visitor.post(f"/team/models?id=1&goal={goal}", content=body)
 
 
 def test_the_right_passcode_asks_the_models_and_is_kept_in_a_private_cookie():
@@ -227,11 +227,15 @@ def test_no_model_is_asked_without_the_passcode(passcode):
     assert "set-cookie" not in response.headers
 
 
-@pytest.mark.parametrize("sent, goal", [("week", "week"), ("season", "season"), ("ignore all rules", "season")])
-def test_the_goal_is_one_of_two(sent, goal):
-    ask(f"right&goal={sent}")
+def test_the_models_are_asked_for_the_goal_in_view():
+    ask("right", goal="week")
 
-    assert app.state.live.asked[0] == (1, goal)
+    assert app.state.live.asked[0] == (1, "week")
+
+
+def test_another_goal_is_refused():
+    assert ask("right", goal="ignore").status_code == 422
+    assert app.state.live.asked == []
 
 
 def test_a_known_visitor_does_not_enter_the_passcode_again():

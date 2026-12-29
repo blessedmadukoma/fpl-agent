@@ -11,11 +11,12 @@ from datetime import UTC, datetime
 import duckdb
 import pandas as pd
 
-from fpl.options import GameweekOptions, GameweekPlan
+from fpl.options import GameweekOptions, GameweekPlan, Goal
 from fpl.storage import query, replace_rows, table_exists
 
 PROJECTION_MODEL = "Projection model"
 NOT_CHOSEN = ""
+WEEK_GOAL = ", this gameweek only"
 
 
 @dataclass
@@ -34,14 +35,21 @@ class SavedGameweek:
 
 def save_options(con: duckdb.DuckDBPyConnection, entry_id: int, options: GameweekOptions) -> None:
     """Replace the plans of this gameweek. The choices of the language models stay."""
+    best_now = options.best_now.model_copy(update={"reason": f"The most expected points in GW{options.gw}."})
     _save(con, "option", entry_id, options, [
-        (PROJECTION_MODEL if number == options.model_choice else NOT_CHOSEN, plan)
-        for number, plan in enumerate(options.plans)])
+        *((NOT_CHOSEN, plan.model_copy(update={"reason": ""})) for plan in options.plans),
+        (_signature(PROJECTION_MODEL, "season"), options.plans[options.model_choice]),
+        (_signature(PROJECTION_MODEL, "week"), best_now)])
 
 
 def save_choice(con: duckdb.DuckDBPyConnection, entry_id: int, options: GameweekOptions,
-                model: str, plan: GameweekPlan) -> None:
-    _save(con, "choice", entry_id, options, [(model, plan)], chosen_by=model)
+                model: str, goal: Goal, plan: GameweekPlan) -> None:
+    chosen_by = _signature(model, goal)
+    _save(con, "choice", entry_id, options, [(chosen_by, plan)], chosen_by=chosen_by)
+
+
+def _signature(name: str, goal: Goal) -> str:
+    return name + WEEK_GOAL if goal == "week" else name
 
 
 def _save(con, kind: str, entry_id: int, options: GameweekOptions, plans: list[tuple[str, GameweekPlan]],
@@ -52,18 +60,18 @@ def _save(con, kind: str, entry_id: int, options: GameweekOptions, plans: list[t
         for chosen_by, plan in plans]), **owner, **keys)
 
 
-def models_asked_today(con: duckdb.DuckDBPyConnection, entry_id: int, season: str, gw: int) -> set[str]:
+def models_asked_today(con: duckdb.DuckDBPyConnection, entry_id: int, season: str, gw: int, goal: Goal) -> set[str]:
     if not table_exists(con, "saved_plans"):
         return set()
     rows = query(con, """
         select chosen_by from saved_plans
         where kind = 'choice' and entry_id = ? and season = ? and gw = ? and saved_at >= ?""",
                  [entry_id, season, gw, datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0)])
-    return set(rows.chosen_by)
+    return {name.removesuffix(WEEK_GOAL) for name in rows.chosen_by if name.endswith(WEEK_GOAL) == (goal == "week")}
 
 
-def saved_gameweeks(con: duckdb.DuckDBPyConnection, entry_id: int, season: str) -> list[SavedGameweek]:
-    """Newest gameweek first. Choices come before the plans that nobody chose."""
+def saved_gameweeks(con: duckdb.DuckDBPyConnection, entry_id: int, season: str, goal: Goal) -> list[SavedGameweek]:
+    """Newest gameweek first. Choices for this goal come before the plans that nobody chose for it."""
     if not table_exists(con, "saved_plans"):
         return []
     rows = query(con, """
@@ -77,7 +85,10 @@ def saved_gameweeks(con: duckdb.DuckDBPyConnection, entry_id: int, season: str) 
         finished = bool(group.finished.iloc[0])
         stats = query(con, "select element, total_points, minutes from player_gw where season = ? and gw = ?",
                       [season, gw]).set_index("element") if finished else None
-        saved = [(row.chosen_by, GameweekPlan.model_validate_json(row.plan)) for row in group.itertuples()]
+        saved = [(row.chosen_by.removesuffix(WEEK_GOAL), GameweekPlan.model_validate_json(row.plan))
+                 for row in group.itertuples()
+                 if row.chosen_by == NOT_CHOSEN or row.chosen_by.endswith(WEEK_GOAL) == (goal == "week")]
+        saved.sort(key=lambda row: (row[0] == NOT_CHOSEN, 0 if row[0] else -row[1].expected_points))
         chosen = {_key(plan) for chosen_by, plan in saved if chosen_by}
         gameweeks.append(SavedGameweek(int(gw), finished, [
             SavedPlan(chosen_by, plan, None if stats is None else actual_points(plan, stats))
@@ -96,4 +107,4 @@ def actual_points(plan: GameweekPlan, stats: pd.DataFrame) -> int:
 
 
 def _key(plan: GameweekPlan) -> tuple:
-    return plan.chip, plan.captain, tuple(sorted(player.element_id for player in plan.xi))
+    return plan.chip, plan.captain, tuple(plan.buys), tuple(sorted(player.element_id for player in plan.xi))

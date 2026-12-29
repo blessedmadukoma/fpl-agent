@@ -132,7 +132,7 @@ def test_a_known_visitor_sees_no_passcode_field():
 
     html = render("team_result.html", page)
 
-    assert "Ask the models" in html and 'type="password"' not in html
+    assert "Ask GLM 5.4" in html and 'type="password"' not in html
 
 
 def test_the_line_up_is_a_pitch_and_a_list():
