@@ -18,7 +18,7 @@ Friends need a way to use the FPL agent before GW20. They know their team ID, bu
 
 ### Plans and results
 
-The solver builds legal plans for the next GW: no transfer, the best transfers, and each chip that it can value. The projection model marks one. A visitor with the passcode can ask three models on Ollama Cloud to choose one too. A model returns a letter, a captain and a reason. The code rejects a plan that is not in the list and a captain who does not start, so a model cannot make an illegal team.
+The solver builds legal plans for the next GW: no transfer, the best transfers, and each chip that it can value. The projection model marks one, and it follows its own chip schedule, also for the Free Hit. A visitor with the passcode can ask three models on Ollama Cloud to choose one too, for one of two goals: the season or this gameweek only. A model returns a letter, a captain and a reason. The code rejects a plan that is not in the list and a captain who does not start, so a model cannot make an illegal team.
 
 The page saves the plans and the choices in `saved_plans`. When the GW is finished, it adds the points that each plan scored.
 
@@ -26,7 +26,7 @@ The model key is worth money, so these rules protect it:
 
 - The key and the passcode stay on the server, in `deploy/web.env`. Without both, no model request is possible.
 - The visitor sends only a team ID and the passcode. The question is fixed, so nobody can use the page as a free chat service.
-- Each model answers once a day for each team, and all teams together get 30 answers a day.
+- Each model answers once a day for each team and goal, and all teams together get 30 answers a day.
 - The browser keeps the passcode in a cookie that scripts and other websites cannot read.
 
 ### Where this applies

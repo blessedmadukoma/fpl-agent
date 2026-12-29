@@ -119,9 +119,9 @@ def test_another_http_error_is_not_hidden(teams, monkeypatch):
 def models(teams, calls, monkeypatch, tmp_path):
     asked = []
 
-    def ask(settings, model, options):
+    def ask(settings, model, options, goal):
         asked.append(model)
-        if model == "gpt-oss:120b":
+        if model == "glm-5.4":
             raise AdviserError("no JSON")
         return options.plans[1]
 
@@ -135,16 +135,23 @@ def models(teams, calls, monkeypatch, tmp_path):
 
 
 def test_each_model_chooses_once_a_day_for_a_team(teams, models):
-    assert teams.ask_models(1, "right") == ["GPT-OSS 120B"]
-    assert teams.ask_models(1, "right") == ["GPT-OSS 120B"]
+    assert teams.ask_models(1, "right", "season") == ["GLM 5.4"]
+    assert teams.ask_models(1, "right", "season") == ["GLM 5.4"]
 
-    assert Counter(models) == {"kimi-k3.1-pro": 1, "glm-5.3": 1, "gpt-oss:120b": 2}
+    assert Counter(models) == {"kimi-k3.1-pro": 1, "deepseek-v4.1-flash:1214": 1, "glm-5.4": 2}
+
+
+def test_each_goal_has_its_own_choice(teams, models):
+    teams.ask_models(1, "right", "season")
+    teams.ask_models(1, "right", "week")
+
+    assert Counter(models)["kimi-k3.1-pro"] == 2
 
 
 def test_a_wrong_passcode_reaches_no_model(teams, models):
     for passcode in ("", "wrong", "r\u00e9"):
         with pytest.raises(LiveError, match="passcode is not correct"):
-            teams.ask_models(1, passcode)
+            teams.ask_models(1, passcode, "season")
     assert models == []
 
 
@@ -158,8 +165,8 @@ def test_the_models_are_off_without_the_key_or_the_passcode(teams, models, tmp_p
 
 def test_the_model_answers_have_a_daily_limit(teams, models, monkeypatch):
     monkeypatch.setattr(live, "MAX_MODEL_ANSWERS_PER_DAY", 4)
-    teams.ask_models(1, "right")
+    teams.ask_models(1, "right", "season")
 
     with pytest.raises(LiveError, match="enough questions for today"):
-        teams.ask_models(2, "right")
+        teams.ask_models(2, "right", "season")
     assert len(models) == 3

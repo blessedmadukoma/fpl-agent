@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from typing import Literal
 
 import httpx
 from pydantic import BaseModel, ValidationError
@@ -10,15 +11,25 @@ from pydantic import BaseModel, ValidationError
 from fpl.config import Settings
 from fpl.options import HORIZON, GameweekOptions, GameweekPlan, PlanPlayer
 
-ADVISERS = {"kimi-k3.1-pro": "Kimi K3.1 Pro", "glm-5.3": "GLM 5.3", "gpt-oss:120b": "GPT-OSS 120B"}
-TIMEOUT_S = 90
+ADVISERS = {"kimi-k3.1-pro": "Kimi K3.1 Pro", "deepseek-v4.1-flash:1214": "DeepSeek V4.1 Flash", "glm-5.4": "GLM 5.4"}
+TIMEOUT_S = 120
+
+Goal = Literal["season", "week"]
+GOALS: dict[Goal, str] = {
+    "season": "the most points over the rest of the season. Weigh this gameweek against the later value of \
+transfers and chips.",
+    "week": "the most points in GW{gw}. Later gameweeks do not count for this goal, so a chip or a transfer \
+that is kept is worth nothing.",
+}
 INSTRUCTIONS = """You advise a Fantasy Premier League manager. Choose one plan for GW{gw}.
 
-Use only the facts below. Do not use memory for facts about players. The goal is the most points \
-over this season, so weigh this gameweek against the later value of transfers and chips.
+The goal is {goal}
+
+Decide first if a chip must be played now. A plan with a chip in its name plays that chip now. Every other \
+plan keeps all chips. Use only the facts below. Do not use memory for facts about players.
 
 Reply with one JSON object and nothing else:
-{{"plan": "A", "captain": "name", "vice_captain": "name", "reason": "at most 40 words"}}
+{{"plan": "A", "captain": "name", "vice_captain": "name", "reason": "at most 40 words, with the reason to play or keep the chips"}}
 The captain and the vice-captain must start in the plan that you choose."""
 
 
@@ -33,13 +44,18 @@ class Choice(BaseModel):
     reason: str
 
 
-def ask(settings: Settings, model: str, options: GameweekOptions) -> GameweekPlan:
+def signature(model: str, goal: Goal) -> str:
+    """The name that the page shows and that a saved choice is stored under."""
+    return ADVISERS[model] if goal == "season" else f"{ADVISERS[model]}, this gameweek only"
+
+
+def ask(settings: Settings, model: str, options: GameweekOptions, goal: Goal) -> GameweekPlan:
     try:
         response = httpx.post(
             f"{settings.llm_base_url.rstrip('/')}/chat/completions",
             headers={"Authorization": f"Bearer {settings.llm_api_key}"},
             json={"model": model, "temperature": settings.temperature,
-                  "messages": [{"role": "user", "content": prompt(options)}]},
+                  "messages": [{"role": "user", "content": prompt(options, goal)}]},
             timeout=TIMEOUT_S,
         )
         response.raise_for_status()
@@ -48,14 +64,14 @@ def ask(settings: Settings, model: str, options: GameweekOptions) -> GameweekPla
         raise AdviserError(f"{type(error).__name__} from {model}") from error
 
 
-def prompt(options: GameweekOptions) -> str:
+def prompt(options: GameweekOptions, goal: Goal) -> str:
     plans = "\n\n".join(_describe(letter, plan, options.gw) for letter, plan in _letters(options).items())
     chips = "\n".join(
         f"- {chip.name}: expires after GW{chip.expires_gw}."
         + (f" Expected extra points now: {chip.gain_now:.1f}." if chip.gain_now is not None else "")
         + (f" Highest value: {chip.best_gain:.1f} in GW{chip.best_gw}." if chip.best_gain is not None else "")
         for chip in options.chips) or "- None."
-    return (f"{INSTRUCTIONS.format(gw=options.gw)}\n\nFree transfers: {options.free_transfers}.\n"
+    return (f"{INSTRUCTIONS.format(gw=options.gw, goal=GOALS[goal].format(gw=options.gw))}\n\nFree transfers: {options.free_transfers}.\n"
             f"Chips left:\n{chips}\n\nPlans, with expected points for GW{options.gw}:\n\n{plans}")
 
 

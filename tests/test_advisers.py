@@ -23,10 +23,10 @@ def reply(monkeypatch, tmp_path):
         sent.update(request, url=url)
         return sent["response"]
 
-    def ask(response):
+    def ask(response, goal="season"):
         sent["response"] = response
         settings = Settings(entry_id=None, data_dir=tmp_path, llm_api_key="key", llm_base_url="https://ollama.test/v1/")
-        return advisers.ask(settings, "glm-5.3", gameweek_options()), sent
+        return advisers.ask(settings, "glm-5.4", gameweek_options(), goal), sent
 
     monkeypatch.setattr(advisers.httpx, "post", post)
     return ask
@@ -52,6 +52,17 @@ def test_the_question_does_not_show_what_the_projection_model_chose(reply):
     question = sent["json"]["messages"][0]["content"]
     assert "Triple Captain: expires after GW19. Expected extra points now: 5.5." in question
     assert "Save the valued chips" not in question
+
+
+def test_the_question_names_the_goal_and_asks_about_the_chips(reply):
+    _, season = reply(response(answer()))
+    season = season["json"]["messages"][0]["content"]
+    _, week = reply(response(answer()), goal="week")
+    week = week["json"]["messages"][0]["content"]
+
+    assert "later value of transfers and chips" in season
+    assert "most points in GW18. Later gameweeks do not count" in week
+    assert "Decide first if a chip must be played now." in season and "Decide first" in week
 
 
 @pytest.mark.parametrize("text", [

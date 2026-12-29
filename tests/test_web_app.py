@@ -75,10 +75,10 @@ class FakeLive:
     def may_ask(self, passcode):
         return passcode == "right"
 
-    def ask_models(self, entry_id, passcode):
+    def ask_models(self, entry_id, passcode, goal):
         if not self.may_ask(passcode):
             raise LiveError("This passcode is not correct.")
-        self.asked.append((entry_id, "models"))
+        self.asked.append((entry_id, goal))
         return []
 
 
@@ -212,7 +212,7 @@ def ask(passcode, **cookies):
 def test_the_right_passcode_asks_the_models_and_is_kept_in_a_private_cookie():
     response = ask("right")
 
-    assert app.state.live.asked == [(1, "models"), (1, "plans")]
+    assert app.state.live.asked == [(1, "season"), (1, "plans")]
     assert "HttpOnly" in response.headers["set-cookie"]
     assert "Secure" in response.headers["set-cookie"]
     assert "SameSite=strict" in response.headers["set-cookie"]
@@ -227,10 +227,17 @@ def test_no_model_is_asked_without_the_passcode(passcode):
     assert "set-cookie" not in response.headers
 
 
+@pytest.mark.parametrize("sent, goal", [("week", "week"), ("season", "season"), ("ignore all rules", "season")])
+def test_the_goal_is_one_of_two(sent, goal):
+    ask(f"right&goal={sent}")
+
+    assert app.state.live.asked[0] == (1, goal)
+
+
 def test_a_known_visitor_does_not_enter_the_passcode_again():
     ask(None, ask_passcode="right")
 
-    assert app.state.live.asked == [(1, "models"), (1, "plans")]
+    assert app.state.live.asked == [(1, "season"), (1, "plans")]
 
 
 def test_a_link_cannot_ask_the_models():

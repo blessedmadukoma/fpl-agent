@@ -118,8 +118,10 @@ def test_plans_show_who_chose_what_and_the_real_points():
     ])
     html = render("team_result.html", team_page("plans", plans_answer([saved], {17: OwnResult(60, "Player 13", "3xc")})))
 
-    assert [html.index(text) for text in ("Your real team", "Projection model", "Kimi K3.1 Pro", "Not chosen")] == sorted(
-        html.index(text) for text in ("Your real team", "Projection model", "Kimi K3.1 Pro", "Not chosen"))
+    table = html[html.index("<tbody>"):]
+    order = [table.index(text) for text in ("Your real team", "Projection model", "Kimi K3.1 Pro", "Not chosen")]
+    assert order == sorted(order)
+    assert "Plays Triple Captain now." in table
     assert "<td>58</td>" in html and "<td>60</td>" in html
     assert 'type="password"' in html
 

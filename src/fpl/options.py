@@ -40,6 +40,7 @@ class GameweekPlan(BaseModel):
     vice_captain: int
     hits: int
     horizon_gain: float | None
+    chips_kept: list[str] = []
     reason: str = ""
 
     @property
@@ -61,7 +62,6 @@ class GameweekOptions(BaseModel):
     model_choice: int
     free_transfers: int
     chips: list[ChipOption]
-    chip_advice: str
 
 
 def build_options(context: dict, con: duckdb.DuckDBPyConnection) -> GameweekOptions:
@@ -91,15 +91,19 @@ def build_options(context: dict, con: duckdb.DuckDBPyConnection) -> GameweekOpti
         if chip in available:
             plans.append(_plan(CHIPS[chip][0] + moves, chosen, players, chip=chip,
                                horizon_gain=result.gain if result.make_transfers else 0.0))
-            if result.chip_decision.action == "use" and result.chip_decision.chip == chip:
-                model_choice = len(plans) - 1
     if "freehit" in available and f"freehit (GW{ctx.gw - 1})" not in team.chips_used:
         plans.append(_plan("Free Hit", _free_hit(ep[[ctx.gw]], ctx.state, team), players, chip="freehit"))
 
+    decision = result.chip_decision
+    if decision.chip is not None:
+        model_choice = next(number for number, plan in enumerate(plans) if plan.chip == decision.chip)
+    plans[model_choice].reason = decision.reason
+    for plan in plans:
+        plan.chips_kept = [option.name for option in decision.options if option.available and option.chip != plan.chip]
+
     return GameweekOptions(season=ctx.season, gw=ctx.gw, plans=plans, model_choice=model_choice,
                            free_transfers=team.free_transfers,
-                           chips=[option for option in result.chip_decision.options if option.available],
-                           chip_advice=result.chip_decision.reason)
+                           chips=[option for option in decision.options if option.available])
 
 
 def _free_hit(ep: pd.DataFrame, state: pd.DataFrame, team: TeamState) -> GwPlan:

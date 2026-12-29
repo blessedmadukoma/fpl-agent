@@ -21,7 +21,7 @@ from typing import Literal
 
 import httpx
 
-from fpl.advisers import ADVISERS, AdviserError, ask
+from fpl.advisers import ADVISERS, GOALS, AdviserError, Goal, ask, signature
 from fpl.agent.schemas import (
     ChipValuesInput,
     ChipValuesResult,
@@ -66,7 +66,11 @@ class PlansAnswer:
     options: GameweekOptions | None
     gameweeks: list[SavedGameweek]
     own_results: dict[int, OwnResult]
-    models_to_ask: list[str]
+    models_to_ask: dict[Goal, list[str]]
+
+    @property
+    def advisers(self) -> list[str]:
+        return list(ADVISERS.values())
 
 
 Answer = MyTeamSchema | RecommendationResult | ChipValuesResult | PlansAnswer
@@ -114,38 +118,38 @@ class LiveTeams:
         return bool(self._settings.llm_api_key and expected) and hmac.compare_digest(
             passcode.encode(), expected.encode())
 
-    def ask_models(self, entry_id: int, passcode: str) -> list[str]:
-        """Let each model choose a plan, at most once a day for each team. Return the names that failed."""
+    def ask_models(self, entry_id: int, passcode: str, goal: Goal) -> list[str]:
+        """Let each model choose a plan, at most once a day for each team and goal. Return the names that failed."""
         if not self.may_ask(passcode):
             raise LiveError("This passcode is not correct.")
         with self._turn():
             data = self._before_deadline()
             options = self._options(data, self._team(data, entry_id))
             with connect_path(self._settings.db_path, read_only=True) as con:
-                models = self._models_to_ask(con, entry_id, options)
+                models = self._models_to_ask(con, entry_id, options)[goal]
             today = datetime.now(UTC).date()
             if self._model_answers[today] + len(models) > MAX_MODEL_ANSWERS_PER_DAY:
                 raise LiveError("The models have answered enough questions for today. Try again tomorrow.")
             self._model_answers[today] += len(models)
 
         if not models:
-            raise LiveError("The models already chose for this team today.")
+            raise LiveError("The models already chose for this team and this goal today.")
         with ThreadPoolExecutor(len(models)) as pool:
-            choices = list(pool.map(lambda model: self._ask(model, options), models))
+            choices = list(pool.map(lambda model: self._ask(model, options, goal), models))
 
         with self._turn(), connect(self._settings) as con:
             for model, plan in zip(models, choices):
                 if plan is not None:
-                    save_choice(con, entry_id, options, ADVISERS[model], plan)
+                    save_choice(con, entry_id, options, signature(model, goal), plan)
         return [ADVISERS[model] for model, plan in zip(models, choices) if plan is None]
 
-    def _models_to_ask(self, con, entry_id: int, options: GameweekOptions) -> list[str]:
+    def _models_to_ask(self, con, entry_id: int, options: GameweekOptions) -> dict[Goal, list[str]]:
         asked = models_asked_today(con, entry_id, options.season, options.gw)
-        return [model for model, name in ADVISERS.items() if name not in asked]
+        return {goal: [model for model in ADVISERS if signature(model, goal) not in asked] for goal in GOALS}
 
-    def _ask(self, model: str, options: GameweekOptions):
+    def _ask(self, model: str, options: GameweekOptions, goal: Goal):
         try:
-            return ask(self._settings, model, options)
+            return ask(self._settings, model, options, goal)
         except AdviserError as error:
             log.warning("%s gave no choice: %s", model, error)
             return None
@@ -157,11 +161,11 @@ class LiveTeams:
             options = self._options(data, team) if data.deadline > datetime.now(UTC) else None
             with connect_path(self._settings.db_path, read_only=True) as con:
                 gameweeks = saved_gameweeks(con, entry_id, self._settings.current_season)[:RESULTS_SHOWN]
-                models = self._models_to_ask(con, entry_id, options) if options and self._settings.ask_passcode else []
+                models = self._models_to_ask(con, entry_id, options) if options and self._settings.ask_passcode else {}
                 own_results = {
                     week.gw: self._own_result(con, data, entry_id, week.gw) for week in gameweeks if week.finished}
             return team, PlansAnswer(data.gw, data.created_at, options, gameweeks, own_results,
-                                     [ADVISERS[model] for model in models])
+                                     {goal: [ADVISERS[model] for model in left] for goal, left in models.items() if left})
 
     def _options(self, data: LiveData, team: TeamState) -> GameweekOptions:
         if (team.entry_id, "plans") not in data.answers:

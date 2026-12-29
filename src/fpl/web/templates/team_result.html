@@ -64,6 +64,7 @@
     <span class="chosen-by">{{ chosen_by or "Not chosen" }}</span>
     <strong>{{ plan.title }}</strong>
     <span class="plan-note">Captain {{ plan.player(plan.captain).name }}, vice-captain {{ plan.player(plan.vice_captain).name }}.{% if plan.buys and plan.chip != "freehit" %} Sell {{ plan.sells|join(", ") }}. Buy {{ plan.buys|join(", ") }}.{% endif %}</span>
+    {% if plan.chip or plan.chips_kept %}<span class="plan-note"><strong class="chip-choice">{% if plan.chip %}Plays {{ {"3xc": "Triple Captain", "bboost": "Bench Boost", "freehit": "Free Hit"}[plan.chip] }} now.{% endif %}</strong>{% if plan.chips_kept %} Keeps {{ plan.chips_kept|join(" and ") }}.{% endif %}</span>{% endif %}
     {% if plan.reason %}<span class="plan-reason">{{ plan.reason }}</span>{% endif %}
   </th>
   <td>{{ "%.1f"|format(plan.expected_points) }}</td>
@@ -162,12 +163,16 @@
 {% if answer.models_to_ask %}
 {% set ask_link = "/team/models?" ~ {"id": page.team_id}|urlencode %}
 <form class="ask-models" action="{{ ask_link }}" method="post" hx-post="{{ ask_link }}" hx-target="#team" hx-swap="outerHTML" hx-indicator="#team" hx-disabled-elt="find button">
+  <label class="card-label" for="goal">Goal</label>
+  <select id="goal" name="goal">
+    {% for goal in answer.models_to_ask %}<option value="{{ goal }}">{{ "Most points this season" if goal == "season" else "Most points in GW" ~ answer.target_gw ~ " only" }}</option>{% endfor %}
+  </select>
   {% if not page.knows_passcode %}
   <label class="visually-hidden" for="passcode">Passcode</label>
   <span class="search"><input id="passcode" type="password" name="passcode" placeholder="Passcode" autocomplete="current-password" required></span>
   {% endif %}
   <button class="button button-primary" type="submit"><span class="spinner" aria-hidden="true"></span>Ask the models</button>
-  <p class="meta">{{ answer.models_to_ask|join(", ") }}. Each one chooses a plan and a captain, without seeing the choice of the projection model. Each team can ask once a day.</p>
+  <p class="meta">{{ answer.advisers[:-1]|join(", ") }} and {{ answer.advisers[-1] }} each choose a plan, a captain and whether to play a chip. They do not see the choice of the projection model. A team can ask once a day for each goal.{% if not page.knows_passcode %} The models cost money, so ask Blessed for the passcode.{% endif %}</p>
 </form>
 {% endif %}
 {% for week in answer.gameweeks %}
@@ -191,7 +196,6 @@
 {% else %}
 <p class="notice">No plans are saved for this team yet. The GW deadline has passed, so come back when its last match is finished.</p>
 {% endfor %}
-{% if answer.options %}<p class="meta">Chips: {{ answer.options.chip_advice }}</p>{% endif %}
 <p class="meta">The page saves these plans each time you open it before the deadline, and keeps the last version. Points for a plan do not include automatic substitutions. Your real team shows the official FPL points after transfer costs.</p>
 
 {% else %}

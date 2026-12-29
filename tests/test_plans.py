@@ -27,14 +27,14 @@ def test_no_plans_are_saved_at_first(con):
 def test_new_options_replace_the_old_ones_and_keep_the_model_choices(con):
     options = gameweek_options()
     save_options(con, 1, options)
-    save_choice(con, 1, options, "GLM 5.3", options.plans[2])
+    save_choice(con, 1, options, "GLM 5.4", options.plans[2])
     save_options(con, 1, options.model_copy(update={"model_choice": 1}))
 
     [week] = saved_gameweeks(con, 1, "2026-27")
 
     assert [(saved.chosen_by, saved.plan.title, saved.actual_points) for saved in week.plans] == [
-        ("Projection model", "1 transfer", None), ("GLM 5.3", "Triple Captain", None)]
-    assert models_asked_today(con, 1, "2026-27", 18) == {"GLM 5.3"}
+        ("Projection model", "1 transfer", None), ("GLM 5.4", "Triple Captain", None)]
+    assert models_asked_today(con, 1, "2026-27", 18) == {"GLM 5.4"}
 
 
 def test_a_finished_gameweek_shows_the_real_points_of_every_plan(con):

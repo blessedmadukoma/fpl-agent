@@ -152,15 +152,16 @@ def gameweek_plan(title="No transfer", chip=None, captain=13, buys=(), points=4.
 
 def gameweek_options(gw=18) -> GameweekOptions:
     return GameweekOptions(
-        season="2026-27", gw=gw, model_choice=0, free_transfers=2, chip_advice="Save the valued chips this GW.",
-        plans=[gameweek_plan(), gameweek_plan("1 transfer", buys=["Player 16"], points=4.5),
+        season="2026-27", gw=gw, model_choice=0, free_transfers=2,
+        plans=[gameweek_plan().model_copy(update={"reason": "Save the valued chips this GW."}),
+               gameweek_plan("1 transfer", buys=["Player 16"], points=4.5),
                gameweek_plan("Triple Captain", chip="3xc")],
         chips=[ChipOption("3xc", "Triple Captain", True, expires_gw=19, gain_now=5.5, best_gw=18, best_gain=5.5)])
 
 
-def plans_answer(gameweeks=(), own_results=None, models=("GLM 5.3",)) -> PlansAnswer:
+def plans_answer(gameweeks=(), own_results=None, models=("GLM 5.4",)) -> PlansAnswer:
     return PlansAnswer(target_gw=18, as_of=SNAPSHOT_AT, options=gameweek_options(), gameweeks=list(gameweeks),
-                       own_results=own_results or {}, models_to_ask=list(models))
+                       own_results=own_results or {}, models_to_ask={"season": list(models), "week": list(models)})
 
 
 def team_page(box="squad", answer=None) -> TeamPage:
