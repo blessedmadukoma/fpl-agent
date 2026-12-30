@@ -270,8 +270,16 @@ def test_only_the_owner_sees_who_used_the_page(site):
     assert "This passcode is not correct." in visitor.post("/teams", content="passcode=other").text
     response = visitor.post("/teams", content="passcode=mine")
     assert "Example FC" in response.text and "Sell Player 12, buy Player 16" in response.text
-    assert "HttpOnly" in response.headers["set-cookie"] and "Path=/teams" in response.headers["set-cookie"]
-    assert "Example FC" in visitor.get("/teams").text
+    assert response.headers["cache-control"] == "no-store" and "set-cookie" not in response.headers
+
+
+def test_the_owner_enters_the_passcode_on_every_visit(site):
+    owner = site(FakeLive(ready=True), owner_passcode="mine")
+    owner.get("/team/1")
+    owner.post("/teams", content="passcode=mine")
+
+    page = owner.get("/teams").text
+    assert "Owner passcode" in page and "Example FC" not in page
 
 
 def test_the_owner_page_does_not_exist_without_a_passcode(site):

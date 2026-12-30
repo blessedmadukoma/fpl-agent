@@ -36,7 +36,6 @@ DEPLOY_REQUEST = Path("/var/lib/fpl-agent/deploy-requested")
 MAX_WEBHOOK_BYTES = 1_000_000
 MAX_FORM_BYTES = 1_000
 PASSCODE_COOKIE = "ask_passcode"
-OWNER_COOKIE = "owner_passcode"
 TEAM_COOKIE = "team"
 COOKIE_S = 90 * 24 * 60 * 60
 
@@ -226,7 +225,7 @@ def team_view(request: Request, entry_id: EntryId, goal: Goal = "season"):
 @app.post("/team/{entry_id}/models")
 async def ask_models(request: Request, entry_id: EntryId, goal: Goal = "season"):
     """Let the language models choose a plan. Only this address can start a model request."""
-    passcode = await read_passcode(request, PASSCODE_COOKIE)
+    passcode = await read_passcode(request) or request.cookies.get(PASSCODE_COOKIE, "")
     live = request.app.state.live
     page = TeamPage(team_id=str(entry_id), goal=goal)
     await run_in_threadpool(fill_team_page, page, "ask", request.app.state, passcode)
@@ -239,16 +238,16 @@ async def ask_models(request: Request, entry_id: EntryId, goal: Goal = "season")
 
 @app.api_route("/teams", methods=READ_METHODS)
 def owner(request: Request):
-    return owner_response(request, request.cookies.get(OWNER_COOKIE, ""))
+    return owner_response(request)
 
 
 @app.post("/teams")
 async def owner_sign_in(request: Request):
-    return owner_response(request, await read_passcode(request, OWNER_COOKIE), "This passcode is not correct.")
+    return owner_response(request, await read_passcode(request), "This passcode is not correct.")
 
 
-def owner_response(request: Request, passcode: str, error: str = "") -> Response:
-    """Show the visitors to the owner only. Without OWNER_PASSCODE on the server, the page does not exist."""
+def owner_response(request: Request, passcode: str = "", error: str = "") -> Response:
+    """Show the visitors to the owner only, who enters the passcode on every visit. Without OWNER_PASSCODE, there is no page."""
     state = request.app.state
     if not state.owner_passcode:
         raise HTTPException(status_code=404)
@@ -257,13 +256,13 @@ def owner_response(request: Request, passcode: str, error: str = "") -> Response
     teams = [(team, [choice for choice in state.live.choices if choice.entry_id == team.entry_id])
              for team in state.visits.teams()]
     response = show(request, "teams.html", {"signed_in": True, "teams": teams})
-    keep_cookie(response, OWNER_COOKIE, passcode, "/teams")
+    response.headers["Cache-Control"] = "no-store"
     return response
 
 
-async def read_passcode(request: Request, cookie: str) -> str:
+async def read_passcode(request: Request) -> str:
     form = parse_qs((await read_body(request, MAX_FORM_BYTES)).decode(errors="replace"))
-    return form.get("passcode", [request.cookies.get(cookie, "")])[0].strip()
+    return form.get("passcode", [""])[0].strip()
 
 
 def keep_cookie(response: Response, name: str, value: str, path: str, samesite: str = "strict") -> None:

@@ -8,7 +8,7 @@
   <h1>Teams</h1>
   <p>Who opened a team page, what each model chose for the team, and what the choice scored.</p>
 </header>
-<div class="wrap">
+<div class="wrap" hx-history="false">
 {% if page.signed_in %}
 {% for team, choices in page.teams %}
 <details class="visitor">

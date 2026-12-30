@@ -81,7 +81,7 @@ make load-history      # last season and the pre-deadline snapshots
 | `LLM_MODEL` | Model name, for example `gemma4:12b` or `kimi-k3.1-pro:cloud`. |
 | `LLM_API_KEY` | Needed for Ollama Cloud and OpenAI. |
 | `ASK_PASSCODE` | Web page only. A visitor must enter it before the page sends a question to the models. Without it, the page sends no model requests. |
-| `OWNER_PASSCODE` | Web page only. Opens `/teams`, which shows who used the page and what the models chose for them. Without it, `/teams` does not exist. |
+| `OWNER_PASSCODE` | Web page only. Opens `/teams`, which shows who used the page and what the models chose for them. The page asks for it on every visit. Without it, `/teams` does not exist. |
 | `TAVILY_API_KEY` | Web page only. Finds articles about manager press conferences in the last 60 hours before a deadline. Without it, the page shows only the FPL news. |
 | `TEMPERATURE` | Sampling temperature sent to the model. Default: `0`. Not sent with `openai`, because GPT reasoning models reject it. Set `TEMPERATURE=1` to reproduce the Step 18 runs, which used the model's default of 1. |
 | `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, `LANGFUSE_BASE_URL` | Langfuse tracing. |
