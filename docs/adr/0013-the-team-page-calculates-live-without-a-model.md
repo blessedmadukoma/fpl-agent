@@ -5,6 +5,7 @@
 - Source: the change that added the team page
 - Changed on 2026-12-29: models can choose between the plans, behind a passcode (see "Plans and results").
 - Changed on 2026-12-29: one page with one answer replaces the four boxes, and a click never starts a calculation (see "One prepared view").
+- Changed on 2027-01-01: visitors can save their own decision (see "Your decision").
 - Changes: ADR-0001. The image now also holds the FPL calculations.
 
 ## Context
@@ -36,6 +37,12 @@ The model key is worth money, so these rules protect it:
 - Each model answers once a day for each team and goal, and all teams together get 30 answers a day.
 - The browser keeps the passcode in a cookie that scripts and other websites cannot read.
 
+### Your decision
+
+FPL publishes what a manager did only after the deadline, and never why. Before the deadline, a visitor can save the plan, the captain, a points target and a reason. The form starts with the plan on the page. After the GW, the comparison shows the decision and the target beside the real points.
+
+A decision belongs to the browser that saved it, through a random cookie. It needs no passcode, because it costs nothing. Nobody else sees it, because rivals can open the page of the same team. The cost is that a decision does not move to another browser, and it is lost when the cookies are deleted.
+
 ### Where this applies
 
 - `src/fpl/live.py` › `LiveTeams` › `self._lock`
@@ -50,6 +57,8 @@ The model key is worth money, so these rules protect it:
   - After the deadline, new suggestions for that GW are too late, and FPL data for the next GW is not complete until the last match is finished. The page keeps the last plan.
 - `src/fpl/options.py` › `_chip_reason`
   - The model takes 10% off for each week that a chip waits. Without that number, "4.8 now, 5.2 in GW19, play now" looks like a mistake.
+- `src/fpl/web/app.py` › `save_decision` › `Sec-Fetch-Site`
+  - Another website could otherwise send this form without the cookie. The answer would then replace the cookie, and the visitor would lose the old decisions.
 - `src/fpl/web/app.py` › `lifespan`
   - The first load takes about 50 seconds. A thread does it, so the health check answers at once.
 - `src/fpl/web/app.py` › `compare_models`
