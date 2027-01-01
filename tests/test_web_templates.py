@@ -181,6 +181,12 @@ def test_a_known_visitor_sees_no_passcode_field():
     assert "Ask 1 model" in html and 'type="password"' not in html
 
 
+def test_the_models_can_be_asked_before_the_plan_in_detail():
+    html = render("team_view.html", team_page())
+
+    assert html.index('aria-label="Plans"') < html.index("Ask the AI models") < html.index('class="decision"')
+
+
 def test_the_line_up_is_a_pitch_and_a_list():
     html = render("team_view.html", team_page(team_view([saved_week(plans=[SavedPlan("Projection model", gameweek_plan())])])))
     season = html[html.index('data-goal="season"'):html.index('data-goal="week"')]

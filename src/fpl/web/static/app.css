@@ -114,8 +114,9 @@ tbody th { font-weight: 600; }
 .change-team summary { position: relative; width: fit-content; margin-left: auto; list-style: none; }
 .change-team:not([open]) { height: 0; translate: 0 30px; }
 .change-team form { max-width: 72ch; }
-.ask { margin-top: 36px; }
-.ask p { max-width: 72ch; margin-top: 8px; }
+.ask { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px 40px; margin-top: 16px; }
+.ask .entry { flex-wrap: nowrap; }
+.ask .button { white-space: nowrap; }
 .loading h1::after { content: ""; display: block; width: 120px; height: 4px; margin-top: 16px; background: var(--ink); animation: read 1.2s ease-in-out infinite alternate; }
 @keyframes read { from { transform: translateX(0); } to { transform: translateX(120px); } }
 @media (prefers-reduced-motion: reduce) { .loading h1::after, .topbar.htmx-request::after { animation: none; } }
@@ -215,6 +216,7 @@ pre { overflow: auto; max-height: 480px; margin: 8px 0; padding-left: 12px; bord
   .plans { grid-auto-flow: row; padding-inline: 0; }
   .plans button { padding-inline: 20px; border-top: 0; }
   .plan, .columns { grid-template-columns: minmax(0, 1fr); gap: 24px; }
+  .ask { grid-template-columns: minmax(0, 1fr); }
   .count { width: 100%; }
 }
 

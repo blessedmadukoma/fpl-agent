@@ -74,8 +74,10 @@
 {% set names = view.models_to_ask[goal] %}
 {% set link = "/team/" ~ page.team_id ~ "/models?goal=" ~ goal %}
 <form class="wrap ask" action="{{ link }}" method="post" hx-post="{{ link }}" hx-target="#team" hx-swap="outerHTML" hx-disabled-elt="find button">
-  <h2>Ask the AI models</h2>
-  <p>{{ names|join(", ") }}: each one chooses a plan and says why. This is the only button that uses AI. It costs money, so it needs a passcode and works once a day for each goal.</p>
+  <div>
+    <h2>Ask the AI models</h2>
+    <p class="meta">{{ names|join(", ") }}: each one chooses a plan and says why. This is the only button that uses AI. It costs money, so it needs a passcode and works once a day for each goal.</p>
+  </div>
   <div class="entry">
     {% if not page.knows_passcode %}<input type="password" name="passcode" aria-label="Passcode" placeholder="Passcode" autocomplete="current-password" required>{% endif %}
     <button class="button" type="submit"><span class="when-ready">Ask {{ names|length }} model{{ "s" if names|length > 1 }}</span><span class="when-busy">Asking. This takes up to 2 minutes.</span></button>
@@ -144,13 +146,13 @@
     </button>
     {% endfor %}
   </div>
+  {% if view.models_to_ask[goal] and not view.locked %}{{ ask_form(goal) }}{% endif %}
   {% for group in groups %}
   <section class="wrap plan" data-panel="{{ goal }}-{{ loop.index }}"{% if group is not sameas shown %} hidden{% endif %}>
     {{ decision(group.plan, group.choices) }}{{ lineup(group.plan) }}
   </section>
   {% endfor %}
   <div class="wrap">{% call note() %}Expected points are estimates from FPL data and bookmaker odds. They are not a promise.{% endcall %}</div>
-  {% if view.models_to_ask[goal] and not view.locked %}{{ ask_form(goal) }}{% endif %}
   {% endif %}
   {{ results(goal) }}
 </div>
