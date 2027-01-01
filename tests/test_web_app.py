@@ -370,41 +370,37 @@ def decide(visitor, **fields):
     return visitor.post("/team/1/decision?goal=week", content=urlencode(form), headers={"HX-Request": "true"})
 
 
-def test_a_decision_is_kept_for_the_browser_that_saved_it(site):
-    visitor = site(FakeLive(ready=True))
-    response = decide(visitor)
-    rival = site(FakeLive(ready=True))
+def test_every_browser_sees_the_decision_of_a_team(site):
+    response = decide(site(FakeLive(ready=True)), passcode="right")
 
     assert "Your decision for GW18" in response.text and "<html" not in response.text
-    assert "Player 12 to Player 16" in visitor.get("/team/1").text
-    assert "Your decision for GW18" not in rival.get("/team/1").text
-    cookie = next(value for value in response.headers.get_list("set-cookie") if value.startswith("browser"))
-    assert "HttpOnly" in cookie and "Secure" in cookie and "SameSite=lax" in cookie
+    assert "ask_passcode=right" in str(response.headers)
+    assert "Player 12 to Player 16" in site(FakeLive(ready=True)).get("/team/1").text
 
 
-def test_a_new_decision_replaces_the_old_one(site):
-    visitor = site()
-    decide(visitor)
-    decide(visitor, captain="Player 13", target="", reason="")
+def test_another_browser_can_change_the_decision_until_the_deadline(site):
+    decide(site(), passcode="right")
+    decide(site(ask_passcode="right"), captain="Player 13", target="", reason="")
 
-    assert app.state.decisions.by_gameweek(visitor.cookies["browser"], 1) == {
-        18: Decision("Player 12 to Player 16", "Player 13", None, "")}
+    assert app.state.decisions.by_gameweek(1) == {18: Decision("Player 12 to Player 16", "Player 13", None, "")}
 
 
-@pytest.mark.parametrize("deadline, fields, message", [
-    (datetime(2026, 1, 1, tzinfo=UTC), {}, "The GW18 deadline has passed"),
-    (None, {"captain": " "}, "Enter what you will do and your captain."),
-])
-def test_a_late_or_empty_decision_is_not_saved(site, deadline, fields, message):
+def test_the_deadline_closes_the_decision(site):
     live = FakeLive()
-    live.view = lambda entry_id: team_view(deadline=deadline)
-    visitor = site(live)
+    decide(site(live, ask_passcode="right"))
+    live.view = lambda entry_id: team_view(deadline=datetime(2026, 1, 1, tzinfo=UTC))
 
-    assert message in decide(visitor, **fields).text
-    assert "browser" not in visitor.cookies
+    assert "The GW18 deadline has passed" in decide(site(live, ask_passcode="right"), captain="Player 13").text
+    assert app.state.decisions.by_gameweek(1)[18].captain == "Player 14"
 
 
-def test_another_website_cannot_save_a_decision(site):
-    response = site().post("/team/1/decision", content="plan=x&captain=y", headers={"Sec-Fetch-Site": "cross-site"})
+@pytest.mark.parametrize("fields, message", [
+    ({}, "This passcode is not correct."),
+    ({"passcode": "wrong"}, "This passcode is not correct."),
+    ({"passcode": "right", "captain": " "}, "Enter what you will do and your captain."),
+])
+def test_a_refused_decision_stays_in_the_form(site, fields, message):
+    response = decide(site(), **fields)
 
-    assert response.status_code == 403 and "set-cookie" not in response.headers
+    assert message in response.text and "<details open>" in response.text and 'value="He starts"' in response.text
+    assert app.state.decisions.by_gameweek(1) == {}

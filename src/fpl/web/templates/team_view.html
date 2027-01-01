@@ -89,6 +89,7 @@
 
 {% macro own_decision(goal, plan, moves) %}
 {% set saved = page.decisions.get(view.gw) %}
+{% set entered = page.refused or saved %}
 {% set link = "/team/" ~ page.team_id ~ "/decision?goal=" ~ goal %}
 <section class="own">
   {% if saved %}
@@ -101,15 +102,17 @@
   </dl>
   {% endif %}
   {% if not view.locked %}
-  <details>
+  <details{% if page.refused %} open{% endif %}>
     <summary{% if not saved %} class="button"{% endif %}>{{ "Change your decision" if saved else "Save your decision" }}</summary>
     <form action="{{ link }}" method="post" hx-post="{{ link }}" hx-target="#team" hx-swap="outerHTML" hx-disabled-elt="find button">
-      <label>What you will do <input type="text" name="plan" maxlength="200" required value="{{ saved.plan if saved else plan_text(plan, moves) }}"></label>
-      <label>Captain <input type="text" name="captain" maxlength="40" required value="{{ saved.captain if saved else plan.player(plan.captain).name }}"></label>
-      <label>Points target (optional) <input type="number" name="target" min="0" max="300" value="{{ saved.target if saved and saved.target is not none }}"></label>
-      <label>Why (optional) <input type="text" name="reason" maxlength="300" value="{{ saved.reason if saved }}"></label>
+      <label>What you will do <input type="text" name="plan" maxlength="200" required value="{{ entered.plan if entered else plan_text(plan, moves) }}"></label>
+      <label>Captain <input type="text" name="captain" maxlength="40" required value="{{ entered.captain if entered else plan.player(plan.captain).name }}"></label>
+      <label>Points target (optional) <input type="number" name="target" min="0" max="300" value="{{ entered.target if entered and entered.target is not none }}"></label>
+      <label>Why (optional) <input type="text" name="reason" maxlength="300" value="{{ entered.reason if entered }}"></label>
+      {% if not page.knows_passcode %}<label>Passcode <input type="password" name="passcode" autocomplete="current-password" required></label>{% endif %}
+      {% if page.refused %}<p role="alert"><strong>{{ page.form_error }}</strong></p>{% endif %}
       <button class="button" type="submit">Save</button>
-      <p class="meta">This is a note for you. It does not change your team on the FPL website. Only this browser shows it, and you can change it until the deadline.</p>
+      <p class="meta">You can change this from any browser until the deadline. Everyone who opens this team can see it. It does not change your team on the FPL website.</p>
     </form>
   </details>
   {% endif %}
@@ -154,7 +157,8 @@
     <div class="scroll"><table class="real-points">
       <thead><tr><th scope="col">Who</th><th scope="col">Decision</th><th scope="col" class="number">Same starters</th><th scope="col" class="number">Expected</th><th scope="col" class="number">Real points</th></tr></thead>
       <tbody>
-        <tr><th scope="row">You</th><td>{{ own_action(own) }}{% if decided %}<p class="meta">Your decision: {{ decided.plan }}, captain {{ decided.captain }}.{% if decided.reason %} {{ decided.reason }}{% endif %}</p>{% endif %}</td><td></td><td class="number">{% if decided and decided.target is not none %}{{ decided.target }} <span class="meta">target</span>{% endif %}</td><td class="number">{% if week.finished %}<strong>{{ own.points }}</strong>{% else %}{{ missing("after GW" ~ week.gw) }}{% endif %}</td></tr>
+        <tr><th scope="row">You</th><td>{{ own_action(own) }}</td><td></td><td></td><td class="number">{% if week.finished %}<strong>{{ own.points }}</strong>{% else %}{{ missing("after GW" ~ week.gw) }}{% endif %}</td></tr>
+        {% if decided %}<tr><th scope="row">Your saved decision</th><td>{{ decided.plan }}, captain {{ decided.captain }}{% if decided.reason %}<p class="meta">{{ decided.reason }}</p>{% endif %}</td><td></td><td class="number">{% if decided.target is not none %}{{ decided.target }} <span class="meta">target</span>{% endif %}</td><td></td></tr>{% endif %}
         {% for group in week.plans|group_plans|sort(attribute="recommended", reverse=true) if group.choices %}
         <tr><th scope="row">{{ group.choices|map(attribute="chosen_by")|join(", ") }}</th><td>{{ action(group.plan) }}</td><td class="number">{{ group.plan.xi|map(attribute="element_id")|select("in", own.starters)|list|length }} of 11</td><td class="number">{{ points(group.plan.expected_points) }}</td><td class="number">{% if week.finished %}<strong>{{ group.actual_points }}</strong>{% else %}{{ missing("after GW" ~ week.gw) }}{% endif %}</td></tr>
         {% endfor %}
@@ -183,7 +187,7 @@
   {{ goal_tabs(page.goal, "Best for the season", "Best for GW" ~ view.gw ~ " only") }}
 </header>
 {% if page.failed_models %}<p class="wrap message" role="alert">No usable answer from {{ page.failed_models|join(" and ") }}. Try again later.</p>{% endif %}
-{% if page.form_error %}<p class="wrap message" role="alert">{{ page.form_error }}</p>{% endif %}
+{% if page.form_error and not page.refused %}<p class="wrap message" role="alert">{{ page.form_error }}</p>{% endif %}
 
 {% for goal in ["season", "week"] %}
 {% set week = view.gameweeks[goal]|selectattr("gw", "equalto", view.gw)|first %}

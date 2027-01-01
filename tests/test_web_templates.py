@@ -225,12 +225,12 @@ def test_a_decision_stays_visible_after_the_deadline_without_the_form():
     assert 'name="plan"' not in html
 
 
-def test_the_comparison_shows_the_decision_and_the_target():
-    decided = {17: Decision("Triple Captain", "Player 13", 65, "Home match")}
-    you = table_rows(render("team_view.html", team_page(finished_view(), decisions=decided)))[0]
+def test_the_comparison_keeps_the_real_team_beside_the_saved_decision():
+    decided = {17: Decision("No transfer", "Player 14", 65, "Home match")}
+    you, saved = table_rows(render("team_view.html", team_page(finished_view(), decisions=decided)))[:2]
 
-    assert you[1].endswith("Your decision: Triple Captain, captain Player 13. Home match")
-    assert you[3:] == ["65 target", "60"]
+    assert you == ["You", "Played Triple Captain, captain Player 13", "", "", "60"]
+    assert saved == ["Your saved decision", "No transfer, captain Player 14Home match", "", "65 target", ""]
 
 
 def test_the_line_up_is_a_pitch_and_a_list():

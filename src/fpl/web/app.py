@@ -2,7 +2,6 @@ import hmac
 import math
 import os
 import re
-import secrets
 import statistics
 import threading
 import time
@@ -39,7 +38,6 @@ MAX_WEBHOOK_BYTES = 1_000_000
 MAX_FORM_BYTES = 6_000
 PASSCODE_COOKIE = "ask_passcode"
 TEAM_COOKIE = "team"
-BROWSER_COOKIE = "browser"
 COOKIE_S = 90 * 24 * 60 * 60
 
 EXPORTS = sorted((RunExport.model_validate_json(path.read_text(encoding="utf-8")) for path in EXPORT_DIR.glob("*.json")),
@@ -80,6 +78,7 @@ class TeamPage:
     form_error: str = ""
     knows_passcode: bool = False
     decisions: dict[int, Decision] = field(default_factory=dict)
+    refused: Decision | None = None
     error: str = ""
 
 
@@ -231,36 +230,35 @@ def team_view(request: Request, entry_id: EntryId, goal: Goal = "season"):
 async def ask_models(request: Request, entry_id: EntryId, goal: Goal = "season"):
     """Let the language models choose a plan. Only this address can start a model request."""
     passcode = (await read_form(request)).get("passcode") or request.cookies.get(PASSCODE_COOKIE, "")
-    live = request.app.state.live
     page = TeamPage(team_id=str(entry_id), goal=goal)
     await run_in_threadpool(fill_team_page, page, "ask", request.app.state, passcode)
 
-    response = team_response(request, page, "team_view.html" if wants_fragment(request) else "team.html")
-    if live.may_ask(passcode):
-        keep_cookie(response, PASSCODE_COOKIE, passcode, "/team")
-    return response
+    return team_response(request, page, "team_view.html" if wants_fragment(request) else "team.html", passcode)
 
 
 @app.post("/team/{entry_id}/decision")
 async def save_decision(request: Request, entry_id: EntryId, goal: Goal = "season"):
-    """Keep what the visitor decided, for this browser only."""
-    if request.headers.get("Sec-Fetch-Site", "same-origin") != "same-origin":
-        raise HTTPException(status_code=403)
-    form = await read_form(request)
-    browser = request.cookies.get(BROWSER_COOKIE) or secrets.token_urlsafe(16)
-    page = TeamPage(team_id=str(entry_id), goal=goal)
-    await run_in_threadpool(fill_team_page, page, "decide", request.app.state)
-
+    """Keep what the manager decided. Every visitor can read it, so the passcode protects it from changes."""
+    form, state = await read_form(request), request.app.state
+    passcode = form.get("passcode") or request.cookies.get(PASSCODE_COOKIE, "")
     target = form.get("target", "")
     decision = Decision(form.get("plan", "")[:200], form.get("captain", "")[:40],
                         int(target) if re.fullmatch("[0-9]{1,3}", target) else None, form.get("reason", "")[:300])
+
+    page = TeamPage(team_id=str(entry_id), goal=goal)
+    if not state.live.may_ask(passcode):
+        page.form_error = "This passcode is not correct."
+    elif not (decision.plan and decision.captain):
+        page.form_error = "Enter what you will do and your captain."
+    await run_in_threadpool(fill_team_page, page, "decide", state)
+
     if page.view and page.view.locked:
         page.form_error = f"The GW{page.view.gw} deadline has passed, so your decision cannot change any more."
-    elif page.view and not (decision.plan and decision.captain):
-        page.form_error = "Enter what you will do and your captain."
+    elif page.form_error:
+        page.refused = decision
     elif page.view:
-        request.app.state.decisions.save(browser, entry_id, page.view.gw, decision)
-    return team_response(request, page, "team_view.html" if wants_fragment(request) else "team.html", browser)
+        state.decisions.save(entry_id, page.view.gw, decision)
+    return team_response(request, page, "team_view.html" if wants_fragment(request) else "team.html", passcode)
 
 
 @app.api_route("/teams", methods=READ_METHODS)
@@ -296,18 +294,17 @@ def keep_cookie(response: Response, name: str, value: str, path: str, samesite: 
     response.set_cookie(name, value, max_age=COOKIE_S, path=path, secure=True, httponly=True, samesite=samesite)
 
 
-def team_response(request: Request, page: TeamPage, template: str, browser: str = "") -> Response:
+def team_response(request: Request, page: TeamPage, template: str, passcode: str = "") -> Response:
     live = request.app.state.live
-    browser = browser or request.cookies.get(BROWSER_COOKIE, "")
-    if page.view and browser:
-        page.decisions = request.app.state.decisions.by_gameweek(browser, page.view.entry_id)
-    page.knows_passcode = live.may_ask(request.cookies.get(PASSCODE_COOKIE, ""))
+    page.knows_passcode = live.may_ask(passcode or request.cookies.get(PASSCODE_COOKIE, ""))
     page.news, page.news_check = live.news, live.news_check
+    if page.view:
+        page.decisions = request.app.state.decisions.by_gameweek(page.view.entry_id)
     response = show(request, template, page)
     if page.view:
         keep_cookie(response, TEAM_COOKIE, page.team_id, "/", samesite="lax")
-    if page.decisions:
-        keep_cookie(response, BROWSER_COOKIE, browser, "/team", samesite="lax")
+    if passcode and page.knows_passcode:
+        keep_cookie(response, PASSCODE_COOKIE, passcode, "/team")
     return response
 
 
