@@ -22,9 +22,6 @@ class Decisions:
         self._path = path
         self._run("""create table if not exists team_decisions (entry_id integer, gw integer,
                      plan text, captain text, target integer, reason text, primary key (entry_id, gw))""")
-        if self._run("select 1 from sqlite_master where name = 'decisions'"):
-            self._run("""insert or ignore into team_decisions
-                         select entry_id, gw, plan, captain, target, reason from decisions order by rowid desc""")
 
     def save(self, entry_id: int, gw: int, decision: Decision) -> None:
         self._run("insert or replace into team_decisions values (?, ?, ?, ?, ?, ?)", (entry_id, gw, *astuple(decision)))
