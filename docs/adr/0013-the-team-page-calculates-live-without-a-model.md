@@ -5,6 +5,7 @@
 - Source: the change that added the team page
 - Changed on 2026-12-29: models can choose between the plans, behind a passcode (see "Plans and results").
 - Changed on 2026-12-29: one page with one answer replaces the four boxes, and a click never starts a calculation (see "One prepared view").
+- Changed on 2027-01-01: the models read manager quotes, with a limit on their effect (see "News").
 - Changed on 2027-01-01: visitors can save their own decision (see "Your decision").
 - Changes: ADR-0001. The image now also holds the FPL calculations.
 
@@ -34,7 +35,7 @@ The model key is worth money, so these rules protect it:
 
 - The key and the passcode stay on the server, in `deploy/web.env`. Without both, no model request is possible.
 - The visitor sends only a team ID and the passcode. The question is fixed, so nobody can use the page as a free chat service.
-- Each model answers once a day for each team and goal, and all teams together get 30 answers a day.
+- Each model answers once a day for each team and goal, and all teams together get 30 answers a day. With manager quotes, one answer needs two requests.
 - The browser keeps the passcode in a cookie that scripts and other websites cannot read.
 
 ### Your decision
@@ -75,6 +76,8 @@ After the GW, the comparison has a row with the real team from FPL and a row wit
 ### News
 
 The page shows the official FPL news for every player in the squad and in the plans. With `TAVILY_API_KEY`, the background thread also searches for each club's press conference in the last 60 hours before a deadline, at most once every 12 hours, so one deadline needs at most 100 searches. A model lists what the manager said. The search uses a fixed list of sites: the Premier League, its clubs and large news organisations. On 29 December 2026 the first open search returned a year-old article with a new date, and it showed B.Fernandes as ruled out next to a quote about something else. The code keeps a claim only if the quote is in the article word for word, the quote names the player, the speaker is named there, the player is one player of that club, and FPL has no newer news. The claims do not change a projection, and a visitor cannot start a search.
+
+The language models read the newest quote about each player in the plans. A manager can hide the truth, so a quote has little weight. Each model chooses twice at the same time: without quotes and with quotes. The choice with quotes counts only when it costs at most one expected point, in this GW and over the next four GWs, keeps the same chip decision, and names the manager in its reason. A model can give two answers to one question, so a change without that reason is probably chance. When a quote changes the choice, the page also shows the choice without quotes. That record can show later if quotes help. The limit has a cost: if a manager truly rules out a player, the models can keep that player until FPL changes the official news.
 
 ### How the page looks
 
