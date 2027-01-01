@@ -131,7 +131,7 @@ tbody th { font-weight: 600; }
 .decision > * + * { margin-top: 12px; }
 .decision h2 { font-size: 22px; line-height: 28px; }
 .decision > p { max-width: 66ch; }
-.moves { margin-top: 20px; }
+.decision details > * + * { margin-top: 12px; }
 .moves th, .moves td { padding: 6px 8px 6px 0; font-size: 14px; line-height: 19px; }
 .moves tr > :last-child { padding-right: 0; }
 .moves tbody tr { border: 0; }

@@ -187,6 +187,15 @@ def test_the_models_can_be_asked_before_the_plan_in_detail():
     assert html.index('aria-label="Plans"') < html.index("Ask the AI models") < html.index('class="decision"')
 
 
+def test_the_reasons_of_several_models_are_folded_below_the_transfers():
+    plan = gameweek_plan(buys=["Player 16"]).model_copy(update={"moves": [move()], "reason": "It scores the most."})
+    week = saved_week(plans=[SavedPlan("Projection model", plan), SavedPlan("Kimi K3.1 Pro", plan)])
+    html = render("team_view.html", team_page(team_view([week])))
+
+    assert html.index("+6.0") < html.index("<summary>Why 2 models chose this plan</summary>") < html.index("It scores the most.")
+    assert "<strong>Projection model:</strong> It scores the most." in html
+
+
 def test_models_with_the_same_plan_share_a_row_in_the_comparison():
     own = OwnResult(12, "Player 14", None, 2, list(range(1, 12)))
     week = saved_week(plans=[SavedPlan("Projection model", gameweek_plan()), SavedPlan("Kimi K3.1 Pro", gameweek_plan())])

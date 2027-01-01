@@ -38,6 +38,19 @@
 </div>
 {% endmacro %}
 
+{% macro move_summary(moves) %}
+{% set weeks = moves[0].buy.matches %}
+<table class="moves">
+  <thead><tr><th scope="col">Sell</th><th scope="col">Buy</th><th scope="col" class="number">Points gained, GW{{ weeks[0].gw }}{% if weeks|length > 1 %} to GW{{ weeks[-1].gw }}{% endif %}</th></tr></thead>
+  {% for move in moves %}
+  <tbody><tr>
+    {% for player in [move.sell, move.buy] %}<td><strong>{{ player.name }}</strong> <span class="meta">{{ player.club }} {{ money(player.price) }}</span>{% if player.news %} {{ badge("warning", player.news) }}{% endif %}</td>{% endfor %}
+    <td class="number"><strong>{{ "%+.1f"|format(move.buy.expected_points - move.sell.expected_points) }}</strong></td>
+  </tr></tbody>
+  {% endfor %}
+</table>
+{% endmacro %}
+
 {% macro move_table(moves) %}
 <table class="moves">
   <thead><tr><th scope="col">Transfer</th>{% for match in moves[0].buy.matches %}<th scope="col" class="number">GW{{ match.gw }}</th>{% endfor %}<th scope="col" class="number">Total</th></tr></thead>
@@ -48,7 +61,7 @@
       {%- for match in player.matches %}<td class="number">{{ points(match.expected_points) }} <span class="meta">{{ match.opponent }}</span></td>{% endfor %}
       <td class="number"><strong>{{ points(player.expected_points) }}</strong></td></tr>
     {% endfor %}
-    <tr><td colspan="{{ moves[0].buy.matches|length + 2 }}">{{ move.reason }}{% for player in [move.sell, move.buy] if player.news %} News about {{ player.name }}: {{ player.news }}.{% endfor %}</td></tr>
+    <tr><td colspan="{{ moves[0].buy.matches|length + 2 }}">{{ move.reason }}</td></tr>
   </tbody>
   {% endfor %}
 </table>
@@ -56,18 +69,25 @@
 
 {% macro decision(plan, choices) %}
 {% set captain, vice = plan.player(plan.captain), plan.player(plan.vice_captain) %}
+{% set reasons = choices|selectattr("plan.reason")|list %}
+{% set moves = plan.moves if plan.chip != "freehit" else [] %}
 <div class="decision">
   <h2>{{ action(plan) }}</h2>
-  {% for saved in choices if saved.plan.reason %}<p>{% if choices|length > 1 or saved.chosen_by != "Projection model" %}<strong>{{ saved.chosen_by }}:</strong> {% endif %}{{ saved.plan.reason }}</p>{% endfor %}
+  {% if reasons|length == 1 %}{{ reason(reasons[0], choices|length > 1 or reasons[0].chosen_by != "Projection model") }}{% endif %}
   {% if plan.chip == "freehit" %}<p>You get a new squad for this gameweek only. Your own squad comes back after it.</p>{% endif %}
+  {% if moves %}{{ move_summary(moves) }}{% endif %}
   <dl class="rows">
-    <div><dt>Expected points</dt><dd><strong>{{ points(plan.expected_points) }}</strong></dd></div>
-    <div><dt>Captain</dt><dd>{{ captain.name }}, {{ captain.fixture }}, {{ points(captain.expected_points) }} before they double</dd></div>
-    <div><dt>Vice-captain</dt><dd>{{ vice.name }}, {{ vice.fixture }}, {{ points(vice.expected_points) }}</dd></div>
+    <div><dt>Captain</dt><dd><strong>{{ captain.name }}</strong>, {{ captain.fixture }}, {{ points(captain.expected_points) }} points, counted twice</dd></div>
+    <div><dt>Vice-captain</dt><dd><strong>{{ vice.name }}</strong>, {{ vice.fixture }}, {{ points(vice.expected_points) }} points</dd></div>
     {% if plan.chips_kept %}<div><dt>Chips you keep</dt><dd>{{ plan.chips_kept|join(", ") }}</dd></div>{% endif %}
   </dl>
-  {% if plan.moves and plan.chip != "freehit" %}{{ move_table(plan.moves) }}{% endif %}
+  {% if reasons|length > 1 %}<details><summary>Why {{ reasons|length }} models chose this plan</summary>{% for saved in reasons %}{{ reason(saved, true) }}{% endfor %}</details>{% endif %}
+  {% if moves %}<details><summary>Points for each transfer, by gameweek</summary>{{ move_table(moves) }}</details>{% endif %}
 </div>
+{% endmacro %}
+
+{% macro reason(saved, named) %}
+<p>{% if named %}<strong>{{ saved.chosen_by }}:</strong> {% endif %}{{ saved.plan.reason }}</p>
 {% endmacro %}
 
 {% macro ask_form(goal) %}
@@ -152,7 +172,7 @@
     {{ decision(group.plan, group.choices) }}{{ lineup(group.plan) }}
   </section>
   {% endfor %}
-  <div class="wrap">{% call note() %}Expected points are estimates from FPL data and bookmaker odds. They are not a promise.{% endcall %}</div>
+  <p class="wrap meta">Expected points are estimates from FPL data and bookmaker odds. They are not a promise.</p>
   {% endif %}
   {{ results(goal) }}
 </div>
