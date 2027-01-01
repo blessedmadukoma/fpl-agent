@@ -187,6 +187,14 @@ def test_the_models_can_be_asked_before_the_plan_in_detail():
     assert html.index('aria-label="Plans"') < html.index("Ask the AI models") < html.index('class="decision"')
 
 
+def test_models_with_the_same_plan_share_a_row_in_the_comparison():
+    own = OwnResult(12, "Player 14", None, 2, list(range(1, 12)))
+    week = saved_week(plans=[SavedPlan("Projection model", gameweek_plan()), SavedPlan("Kimi K3.1 Pro", gameweek_plan())])
+    html = render("team_view.html", team_page(team_view([week], own_results={18: own})))
+
+    assert [row[0] for row in table_rows(html)] == ["You", "Projection model, Kimi K3.1 Pro"]
+
+
 def test_the_line_up_is_a_pitch_and_a_list():
     html = render("team_view.html", team_page(team_view([saved_week(plans=[SavedPlan("Projection model", gameweek_plan())])])))
     season = html[html.index('data-goal="season"'):html.index('data-goal="week"')]
