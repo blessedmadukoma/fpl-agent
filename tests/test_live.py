@@ -217,7 +217,7 @@ def test_another_http_error_is_not_hidden(teams, monkeypatch):
 def models(monkeypatch):
     asked = []
 
-    def ask(settings, model, options, goal):
+    def ask(settings, model, options, goal, quotes):
         asked.append(model)
         if model == "glm-5.4":
             raise AdviserError("no JSON")
@@ -243,6 +243,16 @@ def test_each_goal_has_its_own_choice(teams, models):
     teams.ask_models(1, "right", "week")
 
     assert Counter(models)["kimi-k3.1-pro"] == 2
+
+
+def test_the_models_read_the_manager_quotes(teams, monkeypatch):
+    read = []
+    monkeypatch.setattr(live, "ask", lambda settings, model, options, goal, quotes: read.append(quotes) or options.plans[1])
+    monkeypatch.setattr(live, "quotes_about", lambda news, options: [f"{news} GW{options.gw}"])
+    teams.news = "quotes"
+    teams.ask_models(1, "right", "season")
+
+    assert read == [["quotes GW18"]] * 3
 
 
 def test_no_page_view_asks_a_model(teams, models):

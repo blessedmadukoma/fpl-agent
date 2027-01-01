@@ -6,10 +6,12 @@ from datetime import UTC, datetime, timedelta
 import httpx
 import pandas as pd
 import pytest
+from fixtures.web.pages import gameweek_options
 
 from fpl import news
+from fpl.advisers import Quote
 from fpl.config import Settings
-from fpl.news import Article, find_articles, read_article
+from fpl.news import Article, PlayerNews, find_articles, quotes_about, read_article
 
 NOW = datetime(2026, 12, 29, 12, tzinfo=UTC)
 ARTICLE = Article(url="https://www.arsenal.com/a", title="Team news", published_at=NOW,
@@ -88,3 +90,13 @@ def test_only_articles_from_the_last_60_hours_are_used(settings, monkeypatch):
     assert (article.title, article.text) == ("New", "Long text")
     assert sent["json"]["start_date"] == "2026-12-27"
     assert sent["headers"] == {"Authorization": "Bearer key"}
+
+
+def test_the_models_get_the_newest_quote_about_each_player_in_the_plans():
+    def said(element, quote):
+        return PlayerNews(element_id=element, claim="doubt", speaker="A Manager", quote=quote, url=ARTICLE.url, published_at=NOW)
+
+    found = {13: [said(13, "Player 13 is tired."), said(13, "Player 13 is fine.")], 99: [said(99, "Player 99 is out.")]}
+
+    assert quotes_about(found, gameweek_options()) == [
+        Quote(speaker="A Manager", player="Player 13", day="29 December", text="Player 13 is tired.")]

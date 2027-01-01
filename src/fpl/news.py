@@ -1,6 +1,7 @@
 """Find what managers said about players before a deadline, and keep only claims with an exact quote.
 
-The claims are shown with their source. They do not change a projection (03-agent-build-part3.md, Step 25).
+The claims are shown with their source. They do not change a projection (03-agent-build-part3.md, Step 25), and they
+can change the choice of a language model only a little (advisers.py).
 """
 
 import logging
@@ -14,8 +15,9 @@ import httpx
 import pandas as pd
 from pydantic import BaseModel, TypeAdapter, ValidationError
 
-from fpl.advisers import AdviserError, ask_json
+from fpl.advisers import AdviserError, Quote, ask_json
 from fpl.config import Settings
+from fpl.options import GameweekOptions
 from fpl.storage import query, replace_rows, table_exists
 
 log = logging.getLogger(__name__)
@@ -110,6 +112,13 @@ def load_news(con, season: str, gw: int) -> dict[int, list[PlayerNews]]:
         for item in (item for text in rows.news for item in NEWS.validate_json(text)):
             news.setdefault(item.element_id, []).append(item)
     return news
+
+
+def quotes_about(news: dict[int, list[PlayerNews]], options: GameweekOptions) -> list[Quote]:
+    """The newest quote about each player in the plans."""
+    players = {player.element_id: player.name for plan in options.plans for player in plan.xi + plan.bench}
+    return [Quote(speaker=newest.speaker, player=players[element], day=f"{newest.published_at:%-d %B}", text=newest.quote)
+            for element, (newest, *_) in news.items() if element in players]
 
 
 def last_check(con, season: str, gw: int) -> tuple[int, datetime] | None:

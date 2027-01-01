@@ -7,7 +7,7 @@ import pytest
 from fixtures.web.pages import gameweek_options
 
 from fpl import advisers
-from fpl.advisers import AdviserError
+from fpl.advisers import AdviserError, Quote
 from fpl.config import Settings
 
 
@@ -26,7 +26,7 @@ def reply(monkeypatch, tmp_path):
     def ask(response, goal="season"):
         sent["response"] = response
         settings = Settings(entry_id=None, data_dir=tmp_path, llm_api_key="key", llm_base_url="https://ollama.test/v1/")
-        return advisers.ask(settings, "glm-5.4", gameweek_options(), goal), sent
+        return advisers.ask(settings, "glm-5.4", gameweek_options(), goal, []), sent
 
     monkeypatch.setattr(advisers.httpx, "post", post)
     return ask
@@ -81,3 +81,59 @@ def test_a_failed_request_is_an_error_without_the_key(reply):
     with pytest.raises(AdviserError) as error:
         reply(response("", status=401))
     assert "key" not in str(error.value)
+
+
+QUOTE = Quote(speaker="A Manager", player="Player 13", day="4 January", text="Player 13 is tired.")
+BECAUSE = "Manager rests him."
+
+
+@pytest.fixture
+def ask_with_quote(monkeypatch, tmp_path):
+    """Answer the question without quotes and the question with quotes."""
+    def ask(without, with_quote, options=None):
+        def post(url, json, **request):
+            return with_quote if '- A Manager about Player 13, 4 January: "Player 13 is tired."' in json["messages"][0]["content"] else without
+
+        monkeypatch.setattr(advisers.httpx, "post", post)
+        settings = Settings(entry_id=None, data_dir=tmp_path, llm_api_key="key", llm_base_url="https://ollama.test/v1/")
+        return advisers.ask(settings, "glm-5.4", options or gameweek_options(), "season", [QUOTE])
+    return ask
+
+
+def test_a_quote_can_change_a_close_choice_and_the_reason_says_so(ask_with_quote):
+    plan = ask_with_quote(response(answer(captain="Player 13", vice_captain="Player 14")), response(answer(reason=BECAUSE)))
+
+    assert plan.captain == 14
+    assert plan.reason == "Manager rests him. Without the manager quotes: 1 transfer, captain Player 13."
+
+
+def test_a_quote_cannot_cost_many_points(ask_with_quote):
+    """Plan B has 54 points and plan A has 48, so the answer without quotes stays."""
+    plan = ask_with_quote(response(answer()), response(answer(plan="A", reason=BECAUSE)))
+
+    assert (plan.title, plan.reason) == ("1 transfer", "Form.")
+
+
+def test_a_quote_cannot_cost_later_points(ask_with_quote):
+    options = gameweek_options()
+    options.plans[1].horizon_gain = 3.0
+    options.plans[0].xi = options.plans[1].xi
+
+    assert ask_with_quote(response(answer()), response(answer(plan="A", reason=BECAUSE)), options).title == "1 transfer"
+
+
+def test_a_quote_cannot_change_a_chip(ask_with_quote):
+    options = gameweek_options()
+    options.plans[2].xi = options.plans[1].xi
+
+    assert ask_with_quote(response(answer()), response(answer(plan="C", reason=BECAUSE)), options).chip is None
+
+
+def test_the_first_choice_stays_when_the_second_answer_is_unusable(ask_with_quote):
+    assert ask_with_quote(response(answer()), response("", status=500)).title == "1 transfer"
+
+
+def test_a_change_without_a_manager_in_the_reason_does_not_count(ask_with_quote):
+    plan = ask_with_quote(response(answer(captain="Player 13", vice_captain="Player 14")), response(answer(reason="More form.")))
+
+    assert (plan.captain, plan.reason) == (13, "Form.")

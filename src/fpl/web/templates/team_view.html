@@ -230,7 +230,7 @@
     {% endfor %}{% endfor %}
     {% if not view.flags %}<li>FPL reports no injury, doubt or suspension for the players in your squad and in these plans.</li>{% endif %}
   </ul>
-  {% if page.news_check %}<p class="meta">Searched what managers said for {{ page.news_check[0] }} of 20 clubs, last {{ local_time(page.news_check[1]) }}. {% if press %}A language model chose the label of each quote, so read the quote itself.{% else %}No usable quote about these players yet.{% endif %}</p>{% endif %}
+  {% if page.news_check %}<p class="meta">Searched what managers said for {{ page.news_check[0] }} of 20 clubs, last {{ local_time(page.news_check[1]) }}. {% if press %}A language model chose the label of each quote, so read the quote itself. Managers can hide the truth, so a quote does not change the expected points, and it can change only a close choice of an AI model.{% else %}No usable quote about these players yet.{% endif %}</p>{% endif %}
   {% if not view.locked %}{% call note("Look again just before the deadline.") %}This page has the FPL data from {{ local_time(view.as_of) }}.{% endcall %}{% endif %}
 </section>
 

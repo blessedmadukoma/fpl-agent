@@ -34,7 +34,8 @@ from fpl.ingest.current import update_current
 from fpl.ingest.history import ensure_history
 from fpl.ingest.odds import load_odds
 from fpl.news import (
-    WINDOW, PlayerNews, clubs_to_check, find_articles, known_articles, last_check, load_news, read_article, save_club,
+    WINDOW, PlayerNews, clubs_to_check, find_articles, known_articles, last_check, load_news, quotes_about, read_article,
+    save_club,
 )
 from fpl.optimise.chip_decision import ChipOption
 from fpl.options import GameweekOptions, Goal, build_options
@@ -270,7 +271,7 @@ class LiveTeams:
 
     def _ask(self, model: str, options: GameweekOptions, goal: Goal):
         try:
-            return ask(self._settings, model, options, goal)
+            return ask(self._settings, model, options, goal, quotes_about(self.news, options))
         except AdviserError as error:
             log.warning("%s gave no choice: %s", model, error)
             return None
