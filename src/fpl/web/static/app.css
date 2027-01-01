@@ -105,7 +105,7 @@ tbody th { font-weight: 600; }
 .scroll { overflow-x: auto; }
 
 .entry { display: flex; flex-wrap: wrap; gap: 8px; margin-block: 8px 12px; }
-.entry input, .toolbar > :not(p) { min-width: 0; padding: 7px 10px; border: 1px solid var(--muted); border-radius: 4px; background: var(--paper); }
+.entry input, .own input, .toolbar > :not(p) { min-width: 0; padding: 7px 10px; border: 1px solid var(--muted); border-radius: 4px; background: var(--paper); }
 .entry input { flex: 0 1 300px; }
 .button { padding: 7px 14px; border: 1px solid var(--ink); border-radius: 4px; background: var(--ink); color: var(--paper); font-weight: 600; text-decoration: none; }
 .button:hover { background: transparent; color: var(--ink); }
@@ -132,6 +132,13 @@ tbody th { font-weight: 600; }
 .decision h2 { font-size: 22px; line-height: 28px; }
 .decision > p { max-width: 66ch; }
 .decision details > * + * { margin-top: 12px; }
+.own { padding-top: 12px; border-top: 1px solid var(--line); }
+.own > * + * { margin-top: 8px; }
+.own summary.button { display: inline-block; }
+.own form { display: grid; gap: 12px; }
+.own input { display: block; width: 100%; margin-top: 4px; }
+.own input[type="number"] { width: 120px; }
+.own form .button { justify-self: start; }
 .moves th, .moves td { padding: 6px 8px 6px 0; font-size: 14px; line-height: 19px; }
 .moves tr > :last-child { padding-right: 0; }
 .moves tbody tr { border: 0; }

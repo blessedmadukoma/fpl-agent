@@ -67,7 +67,7 @@
 </table>
 {% endmacro %}
 
-{% macro decision(plan, choices) %}
+{% macro decision(goal, plan, choices) %}
 {% set captain, vice = plan.player(plan.captain), plan.player(plan.vice_captain) %}
 {% set reasons = choices|selectattr("plan.reason")|list %}
 {% set moves = plan.moves if plan.chip != "freehit" else [] %}
@@ -83,8 +83,43 @@
   </dl>
   {% if reasons|length > 1 %}<details><summary>Why {{ reasons|length }} models chose this plan</summary>{% for saved in reasons %}{{ reason(saved, true) }}{% endfor %}</details>{% endif %}
   {% if moves %}<details><summary>Points for each transfer, by gameweek</summary>{{ move_table(moves) }}</details>{% endif %}
+  {% if page.decisions.get(view.gw) or not view.locked %}{{ own_decision(goal, plan, moves) }}{% endif %}
 </div>
 {% endmacro %}
+
+{% macro own_decision(goal, plan, moves) %}
+{% set saved = page.decisions.get(view.gw) %}
+{% set link = "/team/" ~ page.team_id ~ "/decision?goal=" ~ goal %}
+<section class="own">
+  {% if saved %}
+  <h3>Your decision for GW{{ view.gw }}</h3>
+  <dl class="rows">
+    <div><dt>Plan</dt><dd><strong>{{ saved.plan }}</strong></dd></div>
+    <div><dt>Captain</dt><dd><strong>{{ saved.captain }}</strong></dd></div>
+    {% if saved.target is not none %}<div><dt>Points target</dt><dd><strong>{{ saved.target }}</strong></dd></div>{% endif %}
+    {% if saved.reason %}<div><dt>Why</dt><dd>{{ saved.reason }}</dd></div>{% endif %}
+  </dl>
+  {% endif %}
+  {% if not view.locked %}
+  <details>
+    <summary{% if not saved %} class="button"{% endif %}>{{ "Change your decision" if saved else "Save your decision" }}</summary>
+    <form action="{{ link }}" method="post" hx-post="{{ link }}" hx-target="#team" hx-swap="outerHTML" hx-disabled-elt="find button">
+      <label>What you will do <input type="text" name="plan" maxlength="200" required value="{{ saved.plan if saved else plan_text(plan, moves) }}"></label>
+      <label>Captain <input type="text" name="captain" maxlength="40" required value="{{ saved.captain if saved else plan.player(plan.captain).name }}"></label>
+      <label>Points target (optional) <input type="number" name="target" min="0" max="300" value="{{ saved.target if saved and saved.target is not none }}"></label>
+      <label>Why (optional) <input type="text" name="reason" maxlength="300" value="{{ saved.reason if saved }}"></label>
+      <button class="button" type="submit">Save</button>
+      <p class="meta">This is a note for you. It does not change your team on the FPL website. Only this browser shows it, and you can change it until the deadline.</p>
+    </form>
+  </details>
+  {% endif %}
+</section>
+{% endmacro %}
+
+{% macro plan_text(plan, moves) -%}
+{% if plan.chip %}{{ chip_name(plan.chip) }}{{ ": " if moves }}{% elif not moves %}No transfer{% endif %}
+{%- for move in moves %}{{ move.sell.name }} to {{ move.buy.name }}{{ ", " if not loop.last }}{% endfor %}
+{%- endmacro %}
 
 {% macro reason(saved, named) %}
 <p>{% if named %}<strong>{{ saved.chosen_by }}:</strong> {% endif %}{{ saved.plan.reason }}</p>
@@ -111,7 +146,7 @@
 
 {% macro results(goal) %}
 {% for week in view.gameweeks[goal] if week.gw in view.own_results %}
-{% set own = view.own_results[week.gw] %}
+{% set own, decided = view.own_results[week.gw], page.decisions.get(week.gw) %}
 {% if loop.first %}<section class="wrap ruled">
   <h2>What you did and what was recommended</h2>{% endif %}
   <details{% if loop.first %} open{% endif %}>
@@ -119,7 +154,7 @@
     <div class="scroll"><table class="real-points">
       <thead><tr><th scope="col">Who</th><th scope="col">Decision</th><th scope="col" class="number">Same starters</th><th scope="col" class="number">Expected</th><th scope="col" class="number">Real points</th></tr></thead>
       <tbody>
-        <tr><th scope="row">You</th><td>{{ own_action(own) }}</td><td></td><td></td><td class="number">{% if week.finished %}<strong>{{ own.points }}</strong>{% else %}{{ missing("after GW" ~ week.gw) }}{% endif %}</td></tr>
+        <tr><th scope="row">You</th><td>{{ own_action(own) }}{% if decided %}<p class="meta">Your decision: {{ decided.plan }}, captain {{ decided.captain }}.{% if decided.reason %} {{ decided.reason }}{% endif %}</p>{% endif %}</td><td></td><td class="number">{% if decided and decided.target is not none %}{{ decided.target }} <span class="meta">target</span>{% endif %}</td><td class="number">{% if week.finished %}<strong>{{ own.points }}</strong>{% else %}{{ missing("after GW" ~ week.gw) }}{% endif %}</td></tr>
         {% for group in week.plans|group_plans|sort(attribute="recommended", reverse=true) if group.choices %}
         <tr><th scope="row">{{ group.choices|map(attribute="chosen_by")|join(", ") }}</th><td>{{ action(group.plan) }}</td><td class="number">{{ group.plan.xi|map(attribute="element_id")|select("in", own.starters)|list|length }} of 11</td><td class="number">{{ points(group.plan.expected_points) }}</td><td class="number">{% if week.finished %}<strong>{{ group.actual_points }}</strong>{% else %}{{ missing("after GW" ~ week.gw) }}{% endif %}</td></tr>
         {% endfor %}
@@ -148,7 +183,7 @@
   {{ goal_tabs(page.goal, "Best for the season", "Best for GW" ~ view.gw ~ " only") }}
 </header>
 {% if page.failed_models %}<p class="wrap message" role="alert">No usable answer from {{ page.failed_models|join(" and ") }}. Try again later.</p>{% endif %}
-{% if page.ask_error %}<p class="wrap message" role="alert">{{ page.ask_error }}</p>{% endif %}
+{% if page.form_error %}<p class="wrap message" role="alert">{{ page.form_error }}</p>{% endif %}
 
 {% for goal in ["season", "week"] %}
 {% set week = view.gameweeks[goal]|selectattr("gw", "equalto", view.gw)|first %}
@@ -169,7 +204,7 @@
   {% if view.models_to_ask[goal] and not view.locked %}{{ ask_form(goal) }}{% endif %}
   {% for group in groups %}
   <section class="wrap plan" data-panel="{{ goal }}-{{ loop.index }}"{% if group is not sameas shown %} hidden{% endif %}>
-    {{ decision(group.plan, group.choices) }}{{ lineup(group.plan) }}
+    {{ decision(goal, group.plan, group.choices) }}{{ lineup(group.plan) }}
   </section>
   {% endfor %}
   <p class="wrap meta">Expected points are estimates from FPL data and bookmaker odds. They are not a promise.</p>

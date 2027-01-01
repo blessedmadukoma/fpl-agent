@@ -8,6 +8,7 @@ from fixtures.web.pages import (
     answer_page, finished_view, gameweek_plan, live_choices, move, saved_week, team_page, team_view,
 )
 
+from fpl.decisions import Decision
 from fpl.live import OwnResult
 from fpl.news import PlayerNews
 from fpl.plans import SavedPlan
@@ -202,6 +203,34 @@ def test_models_with_the_same_plan_share_a_row_in_the_comparison():
     html = render("team_view.html", team_page(team_view([week], own_results={18: own})))
 
     assert [row[0] for row in table_rows(html)] == ["You", "Projection model, Kimi K3.1 Pro"]
+
+
+@pytest.mark.parametrize("plan, text", [
+    (gameweek_plan(), "No transfer"),
+    (gameweek_plan(chip="freehit", buys=["Player 16"]).model_copy(update={"moves": [move()]}), "Free Hit"),
+    (gameweek_plan(chip="3xc", buys=["Player 16"]).model_copy(update={"moves": [move()]}), "Triple Captain: Player 12 to Player 16"),
+])
+def test_the_decision_form_starts_with_the_plan_on_the_page(plan, text):
+    html = render("team_view.html", team_page(team_view([saved_week(plans=[SavedPlan("Projection model", plan)])])))
+
+    assert f'name="plan" maxlength="200" required value="{text}"' in html
+    assert 'name="captain" maxlength="40" required value="Player 13"' in html
+
+
+def test_a_decision_stays_visible_after_the_deadline_without_the_form():
+    decided = {18: Decision("No transfer", "Player 13", 65, "<b>Safe</b>")}
+    html = render("team_view.html", team_page(team_view(deadline=datetime.now(UTC) - timedelta(minutes=1)), decisions=decided))
+
+    assert "Your decision for GW18" in html and "&lt;b&gt;Safe" in html
+    assert 'name="plan"' not in html
+
+
+def test_the_comparison_shows_the_decision_and_the_target():
+    decided = {17: Decision("Triple Captain", "Player 13", 65, "Home match")}
+    you = table_rows(render("team_view.html", team_page(finished_view(), decisions=decided)))[0]
+
+    assert you[1].endswith("Your decision: Triple Captain, captain Player 13. Home match")
+    assert you[3:] == ["65 target", "60"]
 
 
 def test_the_line_up_is_a_pitch_and_a_list():

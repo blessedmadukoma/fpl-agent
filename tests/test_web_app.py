@@ -1,12 +1,15 @@
 """Serve the pages from the committed exports."""
 
 import hmac
+from datetime import UTC, datetime
+from urllib.parse import urlencode
 
 import pytest
 from fastapi.testclient import TestClient
 from fixtures.web.pages import live_choices, team_view
 from prometheus_client import REGISTRY
 
+from fpl.decisions import Decision, Decisions
 from fpl.fplapi import FplUnavailable
 from fpl.live import LiveError
 from fpl.visits import Visits
@@ -169,6 +172,7 @@ def site(monkeypatch, tmp_path):
     def site(live=None, owner_passcode="", **cookies):
         app.state.live = live or FakeLive()
         app.state.visits = Visits(tmp_path / "visits.sqlite")
+        app.state.decisions = Decisions(tmp_path / "decisions.sqlite")
         app.state.owner_passcode = owner_passcode
         return TestClient(app, base_url="https://testserver", cookies=cookies)
     return site
@@ -343,7 +347,7 @@ def test_a_known_visitor_does_not_enter_the_passcode_again(ask):
 
 
 def test_a_very_large_form_is_refused(ask):
-    assert ask("x" * 2000).status_code == 413
+    assert ask("x" * web.MAX_FORM_BYTES).status_code == 413
 
 
 @pytest.mark.parametrize("headers", [{}, {"X-Version": "old"}])
@@ -359,3 +363,48 @@ def test_a_tab_with_the_current_version_swaps_the_content():
 
     assert "HX-Redirect" not in response.headers
     assert f"app.css?v={VERSION}" in response.text
+
+
+def decide(visitor, **fields):
+    form = {"plan": "Player 12 to Player 16", "captain": "Player 14", "target": "65", "reason": "He starts"} | fields
+    return visitor.post("/team/1/decision?goal=week", content=urlencode(form), headers={"HX-Request": "true"})
+
+
+def test_a_decision_is_kept_for_the_browser_that_saved_it(site):
+    visitor = site(FakeLive(ready=True))
+    response = decide(visitor)
+    rival = site(FakeLive(ready=True))
+
+    assert "Your decision for GW18" in response.text and "<html" not in response.text
+    assert "Player 12 to Player 16" in visitor.get("/team/1").text
+    assert "Your decision for GW18" not in rival.get("/team/1").text
+    cookie = next(value for value in response.headers.get_list("set-cookie") if value.startswith("browser"))
+    assert "HttpOnly" in cookie and "Secure" in cookie and "SameSite=lax" in cookie
+
+
+def test_a_new_decision_replaces_the_old_one(site):
+    visitor = site()
+    decide(visitor)
+    decide(visitor, captain="Player 13", target="", reason="")
+
+    assert app.state.decisions.by_gameweek(visitor.cookies["browser"], 1) == {
+        18: Decision("Player 12 to Player 16", "Player 13", None, "")}
+
+
+@pytest.mark.parametrize("deadline, fields, message", [
+    (datetime(2026, 1, 1, tzinfo=UTC), {}, "The GW18 deadline has passed"),
+    (None, {"captain": " "}, "Enter what you will do and your captain."),
+])
+def test_a_late_or_empty_decision_is_not_saved(site, deadline, fields, message):
+    live = FakeLive()
+    live.view = lambda entry_id: team_view(deadline=deadline)
+    visitor = site(live)
+
+    assert message in decide(visitor, **fields).text
+    assert "browser" not in visitor.cookies
+
+
+def test_another_website_cannot_save_a_decision(site):
+    response = site().post("/team/1/decision", content="plan=x&captain=y", headers={"Sec-Fetch-Site": "cross-site"})
+
+    assert response.status_code == 403 and "set-cookie" not in response.headers

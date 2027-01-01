@@ -2,6 +2,7 @@ import hmac
 import math
 import os
 import re
+import secrets
 import statistics
 import threading
 import time
@@ -20,6 +21,7 @@ from prometheus_client import Histogram, start_http_server
 from starlette.datastructures import State
 
 from fpl.config import load_settings
+from fpl.decisions import Decision, Decisions
 from fpl.evals.export import EXPORT_DIR, RunExport
 from fpl.fplapi import FplUnavailable
 from fpl.live import LiveError, LiveTeams, TeamView
@@ -34,9 +36,10 @@ HSTS = "max-age=31536000; includeSubDomains"
 READ_METHODS = ["GET", "HEAD"]
 DEPLOY_REQUEST = Path("/var/lib/fpl-agent/deploy-requested")
 MAX_WEBHOOK_BYTES = 1_000_000
-MAX_FORM_BYTES = 1_000
+MAX_FORM_BYTES = 6_000
 PASSCODE_COOKIE = "ask_passcode"
 TEAM_COOKIE = "team"
+BROWSER_COOKIE = "browser"
 COOKIE_S = 90 * 24 * 60 * 60
 
 EXPORTS = sorted((RunExport.model_validate_json(path.read_text(encoding="utf-8")) for path in EXPORT_DIR.glob("*.json")),
@@ -74,8 +77,9 @@ class TeamPage:
     news: dict[int, list[PlayerNews]] = field(default_factory=dict)
     news_check: tuple[int, datetime] | None = None
     failed_models: list[str] = field(default_factory=list)
-    ask_error: str = ""
+    form_error: str = ""
     knows_passcode: bool = False
+    decisions: dict[int, Decision] = field(default_factory=dict)
     error: str = ""
 
 
@@ -84,6 +88,7 @@ async def lifespan(app: FastAPI):
     settings = load_settings()
     app.state.live = LiveTeams(settings)
     app.state.visits = Visits(settings.data_dir / "visits.sqlite")
+    app.state.decisions = Decisions(settings.data_dir / "decisions.sqlite")
     app.state.owner_passcode = settings.owner_passcode
     threading.Thread(target=app.state.live.run, daemon=True).start()
     if metrics_port := os.getenv("METRICS_PORT"):
@@ -225,7 +230,7 @@ def team_view(request: Request, entry_id: EntryId, goal: Goal = "season"):
 @app.post("/team/{entry_id}/models")
 async def ask_models(request: Request, entry_id: EntryId, goal: Goal = "season"):
     """Let the language models choose a plan. Only this address can start a model request."""
-    passcode = await read_passcode(request) or request.cookies.get(PASSCODE_COOKIE, "")
+    passcode = (await read_form(request)).get("passcode") or request.cookies.get(PASSCODE_COOKIE, "")
     live = request.app.state.live
     page = TeamPage(team_id=str(entry_id), goal=goal)
     await run_in_threadpool(fill_team_page, page, "ask", request.app.state, passcode)
@@ -236,6 +241,28 @@ async def ask_models(request: Request, entry_id: EntryId, goal: Goal = "season")
     return response
 
 
+@app.post("/team/{entry_id}/decision")
+async def save_decision(request: Request, entry_id: EntryId, goal: Goal = "season"):
+    """Keep what the visitor decided, for this browser only."""
+    if request.headers.get("Sec-Fetch-Site", "same-origin") != "same-origin":
+        raise HTTPException(status_code=403)
+    form = await read_form(request)
+    browser = request.cookies.get(BROWSER_COOKIE) or secrets.token_urlsafe(16)
+    page = TeamPage(team_id=str(entry_id), goal=goal)
+    await run_in_threadpool(fill_team_page, page, "decide", request.app.state)
+
+    target = form.get("target", "")
+    decision = Decision(form.get("plan", "")[:200], form.get("captain", "")[:40],
+                        int(target) if re.fullmatch("[0-9]{1,3}", target) else None, form.get("reason", "")[:300])
+    if page.view and page.view.locked:
+        page.form_error = f"The GW{page.view.gw} deadline has passed, so your decision cannot change any more."
+    elif page.view and not (decision.plan and decision.captain):
+        page.form_error = "Enter what you will do and your captain."
+    elif page.view:
+        request.app.state.decisions.save(browser, entry_id, page.view.gw, decision)
+    return team_response(request, page, "team_view.html" if wants_fragment(request) else "team.html", browser)
+
+
 @app.api_route("/teams", methods=READ_METHODS)
 def owner(request: Request):
     return owner_response(request)
@@ -243,7 +270,7 @@ def owner(request: Request):
 
 @app.post("/teams")
 async def owner_sign_in(request: Request):
-    return owner_response(request, await read_passcode(request), "This passcode is not correct.")
+    return owner_response(request, (await read_form(request)).get("passcode", ""), "This passcode is not correct.")
 
 
 def owner_response(request: Request, passcode: str = "", error: str = "") -> Response:
@@ -260,22 +287,27 @@ def owner_response(request: Request, passcode: str = "", error: str = "") -> Res
     return response
 
 
-async def read_passcode(request: Request) -> str:
+async def read_form(request: Request) -> dict[str, str]:
     form = parse_qs((await read_body(request, MAX_FORM_BYTES)).decode(errors="replace"))
-    return form.get("passcode", [""])[0].strip()
+    return {name: values[0].strip() for name, values in form.items()}
 
 
 def keep_cookie(response: Response, name: str, value: str, path: str, samesite: str = "strict") -> None:
     response.set_cookie(name, value, max_age=COOKIE_S, path=path, secure=True, httponly=True, samesite=samesite)
 
 
-def team_response(request: Request, page: TeamPage, template: str) -> Response:
+def team_response(request: Request, page: TeamPage, template: str, browser: str = "") -> Response:
     live = request.app.state.live
+    browser = browser or request.cookies.get(BROWSER_COOKIE, "")
+    if page.view and browser:
+        page.decisions = request.app.state.decisions.by_gameweek(browser, page.view.entry_id)
     page.knows_passcode = live.may_ask(request.cookies.get(PASSCODE_COOKIE, ""))
     page.news, page.news_check = live.news, live.news_check
     response = show(request, template, page)
     if page.view:
         keep_cookie(response, TEAM_COOKIE, page.team_id, "/", samesite="lax")
+    if page.decisions:
+        keep_cookie(response, BROWSER_COOKIE, browser, "/team", samesite="lax")
     return response
 
 
@@ -286,7 +318,7 @@ def fill_team_page(page: TeamPage, action: str, state: State, passcode: str = ""
         if action == "ask":
             ask_the_models(page, state.live, passcode)
         page.view = state.live.view(int(page.team_id))
-        state.visits.add(page.view.entry_id, page.view.team_name, "open" if page.ask_error else action)
+        state.visits.add(page.view.entry_id, page.view.team_name, "open" if page.form_error else action)
         result = "answered"
     except LiveError as error:
         page.error = str(error)
@@ -303,7 +335,7 @@ def ask_the_models(page: TeamPage, live: LiveTeams, passcode: str) -> None:
     try:
         page.failed_models = live.ask_models(int(page.team_id), passcode, page.goal)
     except LiveError as error:
-        page.ask_error = str(error)
+        page.form_error = str(error)
 
 
 def ratio(results: list[bool]) -> tuple[int, int] | None:
